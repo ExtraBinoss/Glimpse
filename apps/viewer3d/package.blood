@@ -1,0 +1,14 @@
+Package {
+    name: "glimpse.viewer3d"
+    entry: "glimpse.viewer3d.main"
+    caps: [.Env, .Stdio]
+    deps: [Dep { name: "liquid.glass" }]
+    ffi: Ffi {
+        symbols: ["gp_window_*"]
+        linux: Link {
+            c_sources: ["window.c", "viewer.c", "scene.c"]
+            c_flags: ["-std=c23"]
+            libs: ["gtk-4", "gdk_pixbuf-2.0", "gio-2.0", "gobject-2.0", "glib-2.0", "cairo", "epoxy", "m"]
+        }
+    }
+}

@@ -1,0 +1,10 @@
+namespace glimpse.text
+
+pub fn plugin() -> glimpse.sdk.Plugin {
+    glimpse.sdk.Plugin {
+        id: "text", surface: "text", signatures: ["text", "formatted", "extension"],
+        mime_prefixes: ["text/"], mimes: ["application/json", "application/xml"],
+        extensions: [".txt", ".md", ".csv", ".log", ".json", ".xml", ".blood"],
+        max_bytes: 1048576,
+    }
+}

@@ -1,0 +1,8 @@
+namespace glimpse.text
+
+test "text preview stays read only and bounded" {
+    let p = plugin()
+    assert p.id == "text"
+    assert p.max_bytes <= 1048576
+    assert !p.edit && !p.exportable
+}

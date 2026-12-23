@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+if pkg-config --exists mpv; then
+    exec clang $(pkg-config --cflags gtk4 epoxy egl mpv) "$@"
+fi
+prefix=$(cd "$(dirname "$0")/../../../toolchain/mpv" && pwd -P)
+exec clang $(pkg-config --cflags gtk4 epoxy egl) -I"$prefix/include" \
+    -L"$prefix/lib64" -Wl,--disable-new-dtags,-rpath,"$prefix/lib64" "$@"

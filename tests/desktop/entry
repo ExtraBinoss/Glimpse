@@ -1,0 +1,40 @@
+#!/bin/sh
+# A private XDG profile makes testing install/uninstall safe on a workstation.
+set -eu
+cd "$(dirname "$0")/../.."
+profile=$(mktemp -d)
+trap 'sleep .6; rm -rf --one-file-system "$profile"' EXIT
+export HOME=$profile XDG_RUNTIME_DIR=$profile XDG_DATA_HOME=$profile/data XDG_CONFIG_HOME=$profile/config XDG_CACHE_HOME=$profile/cache
+export PATH="$profile/.local/bin:$PATH" GDK_BACKEND=wayland GLIMPSE_TRACE=1 GSETTINGS_BACKEND=memory
+export PYTHONPATH=tests/desktop PYTHONDONTWRITEBYTECODE=1
+scripts/install-local
+entry="$XDG_DATA_HOME/applications/io.github.glimpse.Preview.desktop"
+desktop-file-validate "$entry"
+printf "Un été à Nîmes\n" > "$HOME/Mon été.txt"
+cat > "$profile/entry.py" <<'PY'
+from gi.repository import Gio
+from keyboard import Keyboard
+from pathlib import Path
+import subprocess, sys, time
+keys = Keyboard(Gio.bus_get_sync(Gio.BusType.SESSION))
+log = Path.home()/"trace"
+with log.open("w") as stream:
+    subprocess.run(["gio", "launch", sys.argv[1], Path.home()/"Mon été.txt"],
+                   stderr=stream, check=True)
+    for i in range(150):
+        if "frame 1 text " in log.read_text():
+            break
+        time.sleep(.05)
+    else:
+        raise TimeoutError(log.read_text())
+    keys.press(0xffe1)
+    time.sleep(.3)
+    keys.press(0x20)
+    time.sleep(.25)
+    keys.send("Stop")
+PY
+experiments/headless python3 "$profile/entry.py" "$entry"
+scripts/uninstall-local
+test ! -L "$entry"
+test ! -L "$HOME/.local/bin/glimpse"
+echo 'Desktop OK'

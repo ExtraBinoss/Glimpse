@@ -1,0 +1,10 @@
+#!/bin/sh
+# Build the independent GPX example with the same compiler as Glimpse.
+set -eu
+project=$(cd "$(dirname "$0")/../.." && pwd -P)
+output=${1:-"$project/build/extensions/local.bytes/preview"}
+case "$output" in /*) ;; *) output="$PWD/$output" ;; esac
+export BLOOD_DB=${GLIMPSE_EXTENSION_DB:-"$project/build/bytes-db"}
+mkdir -p "$(dirname "$output")" "$BLOOD_DB"
+cd "$project/examples/extensions"
+"$project/scripts/blood" build --release local.bytes.main -o "$output"

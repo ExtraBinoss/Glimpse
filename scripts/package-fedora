@@ -1,0 +1,38 @@
+#!/bin/sh
+# Package the release binaries without changing the local development tree.
+set -eu
+cd "$(dirname "$0")/.."
+if ! command -v rpmbuild >/dev/null || ! command -v patchelf >/dev/null; then
+    tools="$PWD/../toolchain/rpm"
+    if ! test -x "$tools/bin/rpmbuild" || ! test -x "$tools/bin/patchelf"; then
+        echo "Exécuter packaging/fedora/prepare ou installer rpm-build et patchelf." >&2
+        exit 1
+    fi
+    export PATH="$tools/bin:$PATH" RPM_CONFIGDIR="$tools/lib/rpm"
+fi
+mkdir -p build/rpm
+tmp=$(mktemp -d)
+trap 'rm -r -- "$tmp"' EXIT
+usr=$tmp/SOURCES/usr
+lib=$usr/libexec/glimpse
+install -Dm755 "${GLIMPSE_BIN:-build/glimpse}" "$lib/glimpse"
+for app in editor player viewer3d; do
+    install -Dm755 "build/$app" "$usr/bin/glimpse-$app"
+done
+ln -s ../libexec/glimpse/glimpse "$usr/bin/glimpse"
+for module in player viewer3d formats extensions; do
+    install -Dm755 "build/engines/$module.so" "$lib/engines/$module.so"
+done
+# Fedora supplies libmpv and its dependencies. Never search the developer's checkout.
+patchelf --remove-rpath "$usr/bin/glimpse-player"
+patchelf --remove-rpath "$lib/engines/player.so"
+sed -e '1c#!/usr/bin/python3' \
+    -e "s|Path(__file__).resolve().parents\[2\] / 'build/glimpse'|Path(__file__).resolve().with_name('glimpse')|" \
+    integrations/nautilus/previewer > "$usr/bin/glimpse-nautilus"
+chmod 755 "$usr/bin/glimpse-nautilus"
+desktop-file-validate data/*.desktop
+install -Dm644 -t "$usr/share/applications" data/*.desktop
+for size in 16 24 32 48 64 128 256 512; do
+    install -Dm644 "data/icons/$size.png" "$usr/share/icons/hicolor/${size}x${size}/apps/io.github.glimpse.Preview.png"
+done
+rpmbuild -bb --define "_topdir $tmp" --define "_rpmdir $PWD/build/rpm" packaging/fedora/glimpse.spec

@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+project=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
+tools="$project/../toolchain"
+if [ "$(cat "$project/blood.rev")" != "$(cat "$tools/glimpse-blood-dev.rev")" ]; then
+    echo "Missing or incompatible Blood compiler. Run scripts/setup." >&2
+    exit 1
+fi
+export BLOOD_TOOLCHAIN=local BLOOD_TOOLCHAIN_AUTO=0
+export BLOOD_STD_STORE="$tools/glimpse-std-store"
+exec "$tools/glimpse-blood-dev" "$@"

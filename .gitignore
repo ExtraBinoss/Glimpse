@@ -1,0 +1,14 @@
+/build/
+.blood/
+*.o
+__pycache__/
+*.pyc
+.env
+.env.*
+*.log
+/.agents/
+/.impeccable/
+/AGENTS.md
+/docs/
+/PLAN.md
+/experiments/window/results.csv

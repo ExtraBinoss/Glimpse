@@ -1,0 +1,61 @@
+namespace gallery
+
+// Dusk over the caldera
+// A print built from a sunset and five overlapping ridgelines.
+
+@derive(Copy)
+priv struct Ink { r: f64, g: f64, b: f64 }
+
+priv fn blend(a: Ink, b: Ink, t: f64) -> Ink {
+    Ink {
+        r: a.r + (b.r - a.r) * t,
+        g: a.g + (b.g - a.g) * t,
+        b: a.b + (b.b - a.b) * t,
+    }
+}
+
+priv fn sky(x: f64, y: f64) -> Ink {
+    let coral = Ink { r: 238.0, g: 49.0, b: 81.0 }
+    let gold = Ink { r: 255.0, g: 193.0, b: 115.0 }
+    let light = Ink { r: 255.0, g: 245.0, b: 200.0 }
+
+    let dx = (x - 0.63) * 1.42
+    let dy = y - 0.39
+    let radius = std.f64.sqrt(dx * dx + dy * dy)
+    if radius < 0.175 { return blend(light, gold, y * y) }
+    blend(coral, gold, (1.3*y + 0.2 - radius*0.4).clamp(0.0, 1.0))
+}
+
+priv fn ridge(x: f64, layer: f64) -> f64 {
+    let t = x * 7.0 + layer * 1.41
+    let wave = std.f64.sin(t) + 0.44 * std.f64.sin(t * 2.4)
+    0.46 + layer * 0.105 + 0.079 * wave + 0.014 * std.f64.sin(t * 6.0)
+}
+
+priv fn landscape() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let row: [u8; 5760] = [0u8; 5760]
+    std.sys.Stdio.write_out("P6\n1920 1360\n255\n")?
+    for j in 0u64..1360 {
+        let y = j.to_f64() / 1360.0
+        for i in 0u64..1920 {
+            let x = i.to_f64() / 1920.0
+            let ink = sky(x, y)
+            for k in 0u64..5 {
+                let depth = y - ridge(x, k.to_f64())
+                if depth >= 0.0 {
+                    let red = Ink { r: 242.0, g: 77.0, b: 68.0 }
+                    let night = Ink { r: 20.0, g: 12.0, b: 42.0 }
+                    ink = blend(red, night, (k.to_f64()*0.22 + depth*0.63).clamp(0.0, 1.0))
+                }
+            }
+            row[3*i] = ink.r.to_u8()
+            row[3*i+1] = ink.g.to_u8()
+            row[3*i+2] = ink.b.to_u8()
+        }
+        std.sys.Stdio.write_out(row)?
+    }
+}
+
+pub fn main() needs { std.sys.Stdio, std.sys.Env } fails { std.sys.IoError } {
+    if (std.sys.Env.arg(0) ?? "") == "trefoil" { trefoil()? } else { landscape()? }
+}

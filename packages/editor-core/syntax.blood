@@ -1,0 +1,20 @@
+namespace glimpse.editorcore
+
+@derive(Copy)
+pub enum Token { Plain, Keyword, Type, Value, Comment, Literal }
+
+/// Called for a single lexeme. Never copies the document or stores GTK offsets.
+pub fn classify(word: str) -> Token {
+    if word.starts_with("//") { return .Comment }
+    if word.starts_with("\"") || word.starts_with("'") { return .Literal }
+    match word {
+        "namespace" | "fn" | "let" | "mut" | "struct" | "enum" | "pub" | "priv" |
+        "if" | "else" | "loop" | "return" | "match" | "defer" | "for" | "in" |
+        "break" | "continue" | "needs" | "provide" | "service" | "extern" | "test" |
+        "assert" | "is" | "as" | "trait" | "impl" => .Keyword
+        "str" | "bool" | "i32" | "i64" | "u8" | "u32" | "u64" | "f32" | "f64" |
+        "Vec" | "Option" | "Result" => .Type
+        "true" | "false" | "None" | "Some" | "Ok" | "Err" => .Value
+        _ => .Plain
+    }
+}

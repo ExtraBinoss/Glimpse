@@ -1,0 +1,21 @@
+namespace glimpse.core
+
+/// Metadata from the host. URI is opaque, including for non-local providers.
+pub struct File {
+    pub uri: str,
+    pub name: str,
+    pub mime: str,
+    pub signature: str,
+    pub size: Option<u64> = .None,
+}
+
+/// The provider must enforce the requested bound even if size changes.
+pub struct Read {
+    pub uri: str,
+    pub limit: u64,
+}
+
+pub fn File.read(file: File, maximum: u64) -> Read {
+    let limit = if file.size is .Some(n) && n < maximum { n } else { maximum }
+    Read { uri: file.uri.clone(), limit }
+}

@@ -1,0 +1,33 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/../.."
+prefix=$(cd ../toolchain/mpv && pwd)
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+cc -std=gnu17 -Wall -Wextra -Werror -I"$prefix/include" bindings/mpv/test.c \
+    $(pkg-config --cflags --libs gtk4 epoxy egl) -L"$prefix/lib64" \
+    -Wl,--disable-new-dtags,-rpath,"$prefix/lib64" -lmpv -lm -o "$tmp/test"
+fixture() {
+    ffmpeg -v error -f lavfi -i testsrc2=size=480x270:rate=24 -f lavfi -i sine=frequency=440 "$@"
+}
+fixture -t 4 -threads 2 -c:v libx264 -pix_fmt yuv420p -c:a aac "$tmp/m.mp4"
+fixture -t 4 -threads 2 -c:v libvpx -c:a libopus "$tmp/m.webm"
+printf '1\n00:00:00,000 --> 00:00:03,000\nGlimpse\n' > "$tmp/m.srt"
+fixture -i "$tmp/m.srt" -t 4 -map 0:v -map 1:a -map 1:a -map 2:s -threads 2 -c:v libx264 -c:a aac -c:s mov_text "$tmp/multi.mp4"
+fixture -i "$tmp/m.srt" -t 4 -map 0:v -map 1:a -map 1:a -map 2:s -threads 2 -c:v ffv1 -c:a pcm_s16le -c:s srt "$tmp/m.mkv"
+for ext in wav flac; do
+    ffmpeg -v error -f lavfi -i sine=frequency=440 -t 4 "$tmp/m.$ext"
+done
+head -c 80 "$tmp/m.mp4" > "$tmp/truncated.mp4"
+ffmpeg -v error -i "$tmp/m.mp4" -an -c:v copy "$tmp/video.mp4"
+python3 - "$tmp" <<'PYTHON'
+import sys
+from pathlib import Path
+root = Path(sys.argv[1])
+data = (root / "video.mp4").read_bytes()
+assert b"avc1" in data
+(root / "unsupported.mp4").write_bytes(data.replace(b"avc1", b"ZZZZ"))
+(root / "playlist.mp4").write_text("#EXTM3U\nhttps://invalid.invalid/media.mp4\n")
+PYTHON
+ulimit -c 0
+GDK_BACKEND=wayland experiments/headless timeout 60 "$tmp/test" "$tmp/m.mp4" "$tmp/m.webm" "$tmp/m.mkv" "$tmp/m.flac" "$tmp/m.wav"

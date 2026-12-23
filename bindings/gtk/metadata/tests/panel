@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/../../../.."
+tmp=$(mktemp -d)
+trap 'sleep .6; rm -r -- "$tmp"' EXIT
+export HOME=$tmp XDG_RUNTIME_DIR=$tmp XDG_CONFIG_HOME=$tmp/config XDG_CACHE_HOME=$tmp/cache XDG_DATA_HOME=$tmp/data
+export GLIMPSE_MPV_SILENT=1 GDK_BACKEND=wayland GSETTINGS_BACKEND=memory
+clang -std=c23 -Wall -Wextra -Werror -Wno-unused-parameter bindings/gtk/metadata/tests/panel.c $(pkg-config --cflags --libs gtk4 json-glib-1.0) -lm -ldl -o "$tmp/probe"
+experiments/headless env G_DEBUG=fatal-criticals timeout 12 "$tmp/probe"

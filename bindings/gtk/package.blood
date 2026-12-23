@@ -1,0 +1,12 @@
+Package {
+    name: "glimpse.gtk"
+    deps: [Dep { name: "liquid.glass" }, Dep { name: "glimpse.editorui" }]
+    ffi: Ffi {
+        symbols: ["gp_*"]
+        linux: Link {
+            c_sources: ["metadata/panel.c", "window/shell.c", "window/editor.c", "engines/pages.c", "window/motion.c", "window/glass.c", "window/input.c", "canvas/image.c", "loader/loader.c", "launch/launch.c", "window/bus.c"]
+            c_flags: ["-std=c23"]
+            libs: ["graphene-1.0", "json-glib-1.0", "gtk-4", "gdk_pixbuf-2.0", "gio-2.0", "gobject-2.0", "glib-2.0", "cairo", "m", "dl", "pango-1.0", "pangocairo-1.0"]
+        }
+    }
+}

@@ -1,0 +1,32 @@
+namespace glimpse.editor
+
+priv extern service Window {
+    fn open(path: [u8], token: fn([u8]) -> i32, shader: fn(mut [u8], [u8], u64, u64, i32)) -> i32 = "ge_window_open"
+    fn dispatch(token: fn([u8]) -> i32, shader: fn(mut [u8], [u8], u64, u64, i32)) = "ge_window_dispatch"
+    fn close() = "ge_window_close"
+}
+
+priv fn help() needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("Glimpse · editor [--] local-file")
+    std.sys.Stdio.eprintln("UTF-8 text · Ctrl+S to save, Ctrl+Shift+S to save as, Ctrl+W to close.")
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
+    let first = std.sys.Env.arg(0) ?? ""
+    if first == "--help" || first == "-h" {
+        help()
+        return 0
+    }
+    let i = if first == "--" { 1u64 } else { 0u64 }
+    let file = std.sys.Env.arg(i) ?? ""
+    if file == "" || i == 0 && file.starts_with("-") || std.sys.Env.arg(i + 1) is .Some(_) {
+        help()
+        return 1
+    }
+    provide { Window } {
+        if Window.open(file, glimpse.editorui.token, liquid.glass.render) == 0 { return 2 }
+        defer Window.close()
+        Window.dispatch(glimpse.editorui.token, liquid.glass.render)
+    }
+    0
+}

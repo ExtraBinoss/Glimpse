@@ -1,0 +1,1 @@
+Package { name: "gallery", entry: "gallery.main", caps: [.Stdio, .Env] }

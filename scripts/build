@@ -1,0 +1,19 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+mkdir -p build
+pkg-config --atleast-version=4.12 gtk4
+export BLOOD_CC="$PWD/scripts/gtk-cc"
+case "${1:-}" in
+    "") output=build/glimpse ;;
+    --standalone)
+        export GLIMPSE_STANDALONE=1 BLOOD_DB="$PWD/build/standalone-db"
+        output=build/glimpse-standalone ;;
+    *) echo 'Usage: scripts/build [--standalone]' >&2; exit 1 ;;
+esac
+scripts/build-engines
+# Nautilus may still have the previous executable open.
+tmp="$output.new.$$"
+scripts/blood build --release glimpse.app.main -o "$tmp"
+scripts/check-assets "$tmp"
+mv -f -- "$tmp" "$output"

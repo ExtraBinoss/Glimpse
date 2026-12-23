@@ -1,0 +1,56 @@
+namespace glimpse.manager
+
+pub fn open(file: glimpse.core.File, preferred: str, request: u64) -> glimpse.sdk.Session {
+    // A decoded signature has a unique owner. Avoid building all five plugin
+    // descriptors and normalizing paths on every key repeat in Nautilus.
+    if preferred == "" {
+        let known: Option<glimpse.sdk.Plugin> = match file.signature {
+            "png" | "jpeg" | "rendered" => .Some(glimpse.image.plugin()),
+            "text" | "formatted" | "extension" => .Some(glimpse.text.plugin()),
+            "video" => .Some(glimpse.video.plugin()),
+            "audio" => .Some(glimpse.audio.plugin()),
+            "model3d" => .Some(glimpse.model3d.plugin()),
+            _ => .None,
+        }
+        if known is .Some(_) { return glimpse.sdk.open(file, known, request) }
+    }
+    let builtin: Vec<glimpse.sdk.Plugin> = [
+        glimpse.image.plugin(), glimpse.text.plugin(),
+        glimpse.video.plugin(), glimpse.audio.plugin(), glimpse.model3d.plugin(),
+    ]
+    glimpse.sdk.open(file, select(file, preferred, builtin), request)
+}
+
+priv fn rank(p: glimpse.sdk.Plugin, signature: str, mime: str, name: str) -> u64 {
+    for s in p.signatures {
+        if signature == s { return 3 }
+    }
+    for m in p.mimes {
+        if mime == m { return 2 }
+    }
+    for prefix in p.mime_prefixes {
+        if mime.starts_with(prefix) { return 2 }
+    }
+    for suffix in p.extensions {
+        if name.ends_with(suffix) { return 1 }
+    }
+    0
+}
+
+/// A preference only applies to candidates. Equal scores use the stable plugin ID.
+priv fn select(file: glimpse.core.File, preferred: str, plugins: Vec<glimpse.sdk.Plugin>) -> Option<glimpse.sdk.Plugin> {
+    let name = std.text.lower(file.name)
+    let mime = std.text.lower(file.mime)
+    let best: Option<glimpse.sdk.Plugin> = .None
+    let score: u64 = 0
+    for p in plugins {
+        let n = rank(p, file.signature, mime, name)
+        if n == 0 { continue }
+        if p.id == preferred { return .Some(p.clone()) }
+        if n < score { continue }
+        if n == score && best is .Some(prev) && prev.id <= p.id { continue }
+        best = .Some(p.clone())
+        score = n
+    }
+    best
+}

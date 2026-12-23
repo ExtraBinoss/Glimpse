@@ -1,0 +1,40 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+profile=$(mktemp -d)
+trap 'sleep .5; rm -rf --one-file-system "$profile"' EXIT
+unset DISPLAY WAYLAND_SOCKET WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS DBUS_STARTER_ADDRESS
+export HOME=$profile XDG_RUNTIME_DIR=$profile XDG_DATA_HOME=$profile/data XDG_CONFIG_HOME=$profile/config XDG_CACHE_HOME=$profile/cache XDG_STATE_HOME=$profile/state
+export GLIMPSE_MPV_SILENT=1 GLIMPSE_MPV_TRACE=1
+export NO_AT_BRIDGE=1 XDG_DATA_DIRS=/usr/share GTK_A11Y=none GDK_BACKEND=wayland GLIMPSE_TRACE=1 GIO_USE_VFS=local
+export GSETTINGS_BACKEND=memory LC_ALL=C.UTF-8 PYTHONDONTWRITEBYTECODE=1
+mkdir "$HOME/files"
+echo alpha > "$HOME/files/a.txt"
+magick -size 50x50 xc:blue "$HOME/files/b.png"
+ffmpeg -v error -f lavfi -i testsrc2=size=480x270:rate=15 -t 4 -threads 2 -c:v libx264 "$HOME/files/c.mp4"
+python3 bindings/models/import/tests/fixtures.py "$HOME/fixtures"
+cp "$HOME/fixtures/triangle.glb" "$HOME/files/d.glb"
+dbus-run-session -- integrations/nautilus/previewer enable --binary "${GLIMPSE_BIN:-build/glimpse}" --replace-sushi
+mkdir -p "$XDG_DATA_HOME/applications" "$XDG_CONFIG_HOME"
+cat > "$HOME/record" <<'SH'
+#!/bin/sh
+echo "$1" > "$HOME/received"
+SH
+chmod +x "$HOME/record"
+cat > "$XDG_DATA_HOME/applications/record.desktop" <<DESKTOP
+[Desktop Entry]
+Name=Record
+Type=Application
+Exec=$HOME/record %f
+MimeType=text/plain;
+DESKTOP
+printf '[Default Applications]\ntext/plain=record.desktop;\n' > "$XDG_CONFIG_HOME/mimeapps.list"
+PYTHONPATH=tests/desktop experiments/headless python3 integrations/nautilus/wayland.py 2>&1 | tee "$HOME/log"
+grep '^frame ' "$HOME/log" | cut -d' ' -f2-3 | diff -u <(printf '1 text\n2 image\n3 player\n4 model3d\n5 player\n6 image\n7 text\n8 text\n') -
+grep -q 'uint32 5' "$HOME/events"
+grep -q 'uint32 4' "$HOME/events"
+grep -q 'string "wayland:' "$HOME/events"
+grep -q '^mpv: frame' "$HOME/log"
+grep -q '^viewer rendered' "$HOME/log"
+test "$(grep -c '^mpv: stopped' "$HOME/log")" -eq 2
+echo 'Nautilus Wayland OK'

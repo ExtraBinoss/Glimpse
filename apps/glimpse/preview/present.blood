@@ -1,0 +1,25 @@
+namespace glimpse.app
+
+priv fn sync_camera(mut c: glimpse.viewport.Camera) needs { glimpse.gtk.Host } {
+    c.layout(glimpse.gtk.Host.metric(0), glimpse.gtk.Host.metric(1),
+        glimpse.gtk.Host.metric(2), glimpse.gtk.Host.metric(3))
+    glimpse.gtk.Host.camera(c.scale, c.x, c.y)
+}
+
+priv fn present(request: u64) -> glimpse.sdk.Session needs { glimpse.gtk.Host } {
+    let length = glimpse.gtk.Host.size()
+    let sig: str = match glimpse.gtk.Host.kind() {
+        1 => "text", 2 => "png", 3 => "jpeg",
+        4 => "video", 5 => "audio", 6 => "model3d",
+        7 => "rendered", 8 => "formatted", 9 => "extension", _ => "unknown",
+    }
+    let file = glimpse.core.File {
+        uri: glimpse.gtk.field(0), name: glimpse.gtk.field(1),
+        mime: glimpse.gtk.field(2), signature: sig.clone(),
+        size: if length < 0 { .None } else { .Some(length.to_u64()) },
+    }
+    let session = glimpse.manager.open(file, "", request)
+    let _ = session.event(request, if sig == "unknown" { .DecodeFailed } else { .Decoded })
+    glimpse.gtk.Host.display(session.render())
+    session
+}

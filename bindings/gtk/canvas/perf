@@ -1,0 +1,163 @@
+#!/usr/bin/env python3
+"""Measure rapid wheel zoom and pan with a real release binary at 100 Hz.
+
+bindings/gtk/canvas/perf /tmp/before /tmp/after --runs 3
+bindings/gtk/canvas/perf /tmp/app/glimpse --video /tmp/movie.mp4 --runs 3
+Each process handles both gestures in fullscreen, with the controls visible.
+"""
+import argparse
+from hashlib import sha256
+from math import ceil, sin, tau
+import os
+from pathlib import Path
+import runpy
+from statistics import median
+import subprocess
+import sys
+import tempfile
+import time
+
+from gi.repository import Gio, GLib
+
+project = Path(__file__).resolve().parents[3]
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(project / "tests/desktop"))
+bench = runpy.run_path(str(project / "tests/desktop/3d-perf"))
+feedback, counters, Keyboard = (bench[name] for name in ("feedback", "counters", "Keyboard"))
+
+
+def isolate():
+    with tempfile.TemporaryDirectory() as name:
+        env = dict(os.environ, HOME=name, XDG_RUNTIME_DIR=name,
+                   XDG_DATA_HOME=name+"/data", XDG_CONFIG_HOME=name+"/config",
+                   XDG_CACHE_HOME=name+"/cache", XDG_STATE_HOME=name+"/state",
+                   GDK_BACKEND="wayland", GSETTINGS_BACKEND="memory", NO_AT_BRIDGE="1",
+                   GLIMPSE_MONITOR="1920x1080@100", GLIMPSE_MPV_SILENT="1")
+        for key in ("DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DBUS_SESSION_BUS_ADDRESS"):
+            env.pop(key, None)
+        if not args.video:
+            subprocess.run(["magick", "-size", "3840x2160", "pattern:checkerboard",
+                        "-colorspace", "sRGB", "-type", "TrueColor", name+"/grid.jpg"], check=True)
+        try:
+            subprocess.run([project/"experiments/headless", sys.executable, __file__,
+                            "--private", *sys.argv[1:]], env=env, check=True)
+        finally:
+            time.sleep(.65)
+
+
+def move(keys, x, y):
+    keys.send("NotifyPointerMotionRelative", GLib.Variant("(dd)", (x, y)))
+
+
+def gesture(keys, pid, pan):
+    if pan:
+        keys.send("NotifyPointerButton", GLib.Variant("(ib)", (272, True)))
+    cpu, gpu = counters(pid)
+    start = time.monotonic()
+    x = y = 0
+    try:
+        for i in range(240):
+            time.sleep(max(0, start + i/120 - time.monotonic()))
+            if pan:
+                t = i*tau/120
+                u, v = 420*sin(t), 160*sin(2*t)
+                move(keys, u-x, v-y)
+                x, y = u, v
+            else:
+                step = -1 if i % 12 < 6 else 1
+                keys.send("NotifyPointerAxisDiscrete", GLib.Variant("(ui)", (0, step)))
+        end = time.monotonic()
+        cpu2, gpu2 = counters(pid)
+        scale = 100 / (end - start)
+        return start + .1, end, (cpu2 - cpu)*scale, (gpu2 - gpu)*scale
+    finally:
+        if pan:
+            keys.send("NotifyPointerButton", GLib.Variant("(ib)", (272, False)))
+
+
+def sample(keys, binary, backend, video):
+    root = Path.home()
+    log = root/"trace"
+    env = dict(os.environ, WAYLAND_DEBUG="client", GSK_RENDERER=backend, GLIMPSE_TRACE="1")
+    marker = "frame 1 image"
+    if video:
+        marker = "mpv: frame"
+        env.update(GLIMPSE_MPV_TRACE="1", GLIMPSE_MPV_SILENT="1")
+    with log.open("w") as stream:
+        with subprocess.Popen([binary, video or root/"grid.jpg"], stderr=stream, env=env) as app:
+            try:
+                start = time.monotonic()
+                while marker not in log.read_text(errors="replace"):
+                    if app.poll() is not None or time.monotonic() - start > 20:
+                        raise RuntimeError(log.read_text(errors="replace")[-2000:])
+                    time.sleep(.04)
+                move(keys, -3000, -3000)
+                time.sleep(.1)
+                move(keys, 960, 540)
+                time.sleep(.2)
+                keys.focus()
+                keys.press(0xffc8)  # F11
+                time.sleep(.6)
+                zoom = gesture(keys, app.pid, False)
+                time.sleep(.35)
+                if video:
+                    keys.send("NotifyPointerAxisDiscrete", GLib.Variant("(ui)", (0, -5)))
+                else:
+                    keys.press(ord("1"))
+                time.sleep(.35)
+                pan = gesture(keys, app.pid, True)
+                time.sleep(.25)
+            finally:
+                app.terminate()
+    trace = log.read_text(errors="replace")
+    if video and ("mpv: eof-reached=1" in trace or "mpv: error:" in trace):
+        raise RuntimeError("Supply a local video long enough for both gestures")
+    if ".clock_id(1)" not in trace or "CRITICAL" in trace or "Failed to realize renderer" in trace:
+        raise RuntimeError("Renderer, application or presentation clock failure")
+    if ".presented(" not in trace or ", 10000000," not in trace:
+        raise RuntimeError("Expected 100 Hz presentation feedback")
+    if trace.count(".motion(") < 80 or trace.count(".axis(") < 80:
+        raise RuntimeError("Missing drag or wheel events")
+    for start, end, cpu, gpu in (zoom, pan):
+        points = [int(s) + int(ns)*1e-9 for s, ns in feedback.findall(trace)]
+        frames = [s for s in points if start <= s < end]
+        intervals = sorted((b-a)*1000 for a, b in zip(frames, frames[1:]))
+        if len(intervals) < 10:
+            raise RuntimeError("No matching presentation feedback")
+        yield len(frames)/(end-start), intervals[ceil(len(intervals)*.95)-1], cpu, gpu
+
+
+def run(args):
+    keys = Keyboard(Gio.bus_get_sync(Gio.BusType.SESSION))
+    rows = {}
+    try:
+        for path in args.binary:
+            print(path, sha256(path.read_bytes()).hexdigest(), flush=True)
+            if args.video:
+                engine = path.parent / "engines/player.so"
+                print(engine, sha256(engine.read_bytes()).hexdigest(), flush=True)
+        print("binary backend round gesture fps p95_ms cpu_pct_one_core drm_render_pct", flush=True)
+        for turn in range(args.runs + 1):
+            for path in args.binary[::1 if turn % 2 else -1]:
+                for kind, values in zip(("zoom", "pan"), sample(keys, path, args.backend, args.video)):
+                    print(path, args.backend, turn or "warmup", kind, *(round(x, 2) for x in values), flush=True)
+                    if turn:
+                        rows.setdefault((path, kind), []).append(values)
+    finally:
+        keys.send("Stop")
+    for (path, kind), values in rows.items():
+        print(path, args.backend, "median", kind, *(round(median(col), 2) for col in zip(*values)), flush=True)
+
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("binary", nargs="+", type=lambda p: Path(p).resolve(strict=True))
+parser.add_argument("--video", type=lambda p: Path(p).resolve(strict=True),
+                    help="Local video (at least 10 seconds) to play with the adjacent player.so")
+parser.add_argument("--private", action="store_true", help=argparse.SUPPRESS)
+parser.add_argument("--runs", type=int, default=3)
+parser.add_argument("--backend", choices=["cairo", "gl", "vulkan"], default="vulkan")
+args = parser.parse_args()
+if args.private:
+    run(args)
+else:
+    isolate()

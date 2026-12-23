@@ -1,0 +1,37 @@
+#!/bin/sh
+set -eu
+# Run with no arguments for the 245,760-triangle fixture, or pass a local GLB.
+file=
+if [ "$#" -gt 0 ]; then file=$(realpath "$1"); fi
+cd "$(dirname "$0")/../../../.."
+tmp=$(mktemp -d)
+trap 'sleep .6; rm -r --one-file-system "$tmp"' EXIT
+if [ -z "$file" ]; then
+    file="$tmp/dense.glb"
+    python3 bindings/models/view/tests/dense.py "$file"
+fi
+unset DISPLAY WAYLAND_SOCKET WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS
+export HOME=$tmp XDG_RUNTIME_DIR=$tmp XDG_DATA_HOME=$tmp/data XDG_CONFIG_HOME=$tmp/config XDG_CACHE_HOME=$tmp/cache XDG_STATE_HOME=$tmp/state
+export GLIMPSE_MONITOR=1280x720@100 GTK_A11Y=none GDK_BACKEND=wayland GSETTINGS_BACKEND=memory GLIMPSE_MPV_SILENT=1
+clang -std=c23 -O3 bindings/models/view/tests/perf.c bindings/models/import/scene.c \
+    $(pkg-config --cflags --libs gtk4 epoxy) -lm -o "$tmp/perf"
+experiments/headless env GSK_RENDERER=gl WAYLAND_DEBUG=client timeout 30 "$tmp/perf" "$file" \
+    > "$tmp/stats" 2> "$tmp/log" || { tail -30 "$tmp/log"; cat "$tmp/stats"; exit 1; }
+python3 - "$tmp" <<'PY'
+from pathlib import Path
+import math, re, sys
+root = Path(sys.argv[1])
+trace = (root/'log').read_text(errors='replace')
+assert '.clock_id(1)' in trace and 'CRITICAL' not in trace
+points = [int(s)*1e6+int(ns)*.001 for s,ns in re.findall(
+    r'wp_presentation_feedback#\d+\.presented\(0, (\d+), (\d+), 10000000,',trace)]
+lines = (root/'stats').read_text().splitlines()
+print(lines[0])
+for line in lines[1:]:
+    name, start, end, draws, gpu = line.split()
+    pts = [x for x in points if int(start)<x<int(end)]
+    assert len(pts)>1, 'No 100 Hz presentation feedback'
+    gaps = sorted((b-a)*.001 for a,b in zip(pts,pts[1:]))
+    fps = 1e6 * len(gaps)/(pts[-1]-pts[0])
+    print(f'{name:7} {fps:.2f} displayed/s, p95 {gaps[math.ceil(.95*len(gaps))-1]:.2f} ms, GPU {gpu} ms/draw ({draws} draws)')
+PY

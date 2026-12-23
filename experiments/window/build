@@ -1,0 +1,21 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+project=$(cd ../.. && pwd)
+blood=${BLOOD:-"$project/scripts/blood"}
+upstream="$project/../blood"
+rev=$(cat "$project/blood.rev")
+export BLOOD_CC="$PWD/../ui/wgpu-cc" BLOOD_TOOLCHAIN=local BLOOD_TOOLCHAIN_AUTO=0
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+git -C "$upstream" archive "$rev" pkg std | tar -xf - -C "$tmp"
+mkdir "$tmp/bench"
+cp main.blood package.blood "$tmp/bench/"
+out=${WINDOW_BUILD:-"$project/build/window"}
+mkdir -p "$out"
+(
+    cd "$tmp"
+    echo 'Workspace { members: ["std", "pkg/**", "bench"] }' > workspace.blood
+    "$blood" build --release window_bench.main -o "$out/blood-window"
+)
+cc -O3 -Wall -Wextra -Werror gtk.c $(pkg-config --cflags --libs gtk4) -o "$out/gtk-window"

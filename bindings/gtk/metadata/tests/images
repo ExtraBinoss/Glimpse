@@ -1,0 +1,28 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+${CC:-clang} -std=gnu23 -Wall -Wextra -Werror ${CFLAGS:-} images.c $(pkg-config --cflags --libs gio-2.0) -ldl -o "$tmp/probe"
+cd "$tmp"
+python3 - <<'PY'
+from PIL import Image, PngImagePlugin
+from pathlib import Path
+im = Image.new("RGB", (320, 180), "red")
+exif = Image.Exif()
+exif[0x010f] = "Glimpse"
+exif[0x0110] = "Studio"
+exif[0x0112] = 6
+exif[0x8769] = {0x9003: "2026:03:09 13:15:00", 0x8827: 400}
+im.save("photo.jpg", exif=exif, progressive=True)
+info = PngImagePlugin.PngInfo()
+info.add_text("Title", "Café")
+im.save("photo.png", exif=exif, pnginfo=info, dpi=(72,72))
+im.save("photo.gif")
+Path("cut").write_bytes(b"\xff\xd8\xff\xe1\xff\xff")
+Path("utf8").write_bytes("Café in Nice\r\nParis".encode("utf-8-sig"))
+Path("utf16").write_bytes("Zürich\n".encode("utf-16"))
+Path("large").write_bytes(b"a" * (1024*1024-1) + "é".encode())
+Path("binary").write_bytes(b"aa\x00bb")
+PY
+G_DEBUG=fatal-warnings ./probe

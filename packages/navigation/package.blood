@@ -1,0 +1,5 @@
+Package {
+    name: "glimpse.navigation"
+    src: "."
+    caps: [.Fs]
+}

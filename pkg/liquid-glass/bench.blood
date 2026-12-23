@@ -1,0 +1,17 @@
+namespace liquid.glass
+
+priv fn measure(mut b: std.perf.Bencher, w: u64, h: u64, photo: bool) -> u64 {
+    let dst = Vec.zeroed_u8(w*h*4)
+    let src = Vec.zeroed_u8(if photo { w*h*4 } else { 0u64 })
+    let acc = 0u64
+    while b.step() {
+        render(mut dst, src, w, h, 0)
+        acc += dst[(h/2*w+w/2)*4].to_u64()
+    }
+    acc
+}
+
+pub fn bench_icon(mut b: std.perf.Bencher) -> u64 { measure(mut b, 36, 36, true) }
+pub fn bench_title(mut b: std.perf.Bencher) -> u64 { measure(mut b, 320, 36, true) }
+pub fn bench_no_photo(mut b: std.perf.Bencher) -> u64 { measure(mut b, 320, 36, false) }
+pub fn bench_zoom(mut b: std.perf.Bencher) -> u64 { measure(mut b, 240, 44, true) }

@@ -1,0 +1,10 @@
+#!/usr/bin/env python3
+"""Reject a stale native object before activating the preview service."""
+import sys
+from pathlib import Path
+
+image = Path(sys.argv[1]).read_bytes()
+for name in ("theme.css", "window.ui", "brand.png"):
+    path = Path(__file__).resolve().parents[1] / "packages" / "design" / name
+    if path.read_bytes() not in image:
+        sys.exit(f"Ressource embarquée obsolète ou manquante — {path}")

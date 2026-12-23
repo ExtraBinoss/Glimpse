@@ -1,0 +1,20 @@
+#!/bin/sh
+# Developer fallback when Fedora's packaging commands are absent.
+set -eu
+cd "$(dirname "$0")/../.."
+dest="$PWD/../toolchain/rpm"
+if command -v rpmbuild >/dev/null && command -v patchelf >/dev/null; then exit 0; fi
+if test -x "$dest/bin/rpmbuild" && test -x "$dest/bin/patchelf"; then exit 0; fi
+tmp=$(mktemp -d)
+trap 'rm -r -- "$tmp"' EXIT
+cd "$tmp"
+dnf --repo=fedora --repo=updates download rpm-build.x86_64 patchelf.x86_64
+mkdir -p usr/lib
+cp -a /usr/lib/rpm usr/lib/
+for package in ./*.rpm; do
+    rpmkeys --checksig "$package"
+    rpm2cpio "$package" > archive.cpio
+    cpio -idmu < archive.cpio
+done
+mkdir -p "$dest"
+cp -a usr/. "$dest/"

@@ -1,0 +1,13 @@
+#!/bin/sh
+# Measure PDF and text through the Nautilus preview protocol on a private bus.
+set -eu
+cd "$(dirname "$0")/../.."
+d=$(mktemp -d)
+trap 'sleep .6; rm -rf --one-file-system "$d"' EXIT
+export HOME=$d XDG_RUNTIME_DIR=$d XDG_CONFIG_HOME=$d/config XDG_CACHE_HOME=$d/cache XDG_DATA_HOME=$d/data
+export GDK_BACKEND=wayland GLIMPSE_MPV_SILENT=1 GLIMPSE_TRACE=1 GSETTINGS_BACKEND=memory
+export PYTHONDONTWRITEBYTECODE=1 GLIMPSE_MONITOR=1280x720
+export PYTHONPATH=tests/desktop
+clang -std=c23 -Wall -Wextra -Werror -O2 -shared -fPIC tests/bench/preview.c \
+    $(pkg-config --cflags --libs gtk4) -ldl -o "$d/preview.so"
+experiments/headless timeout 90 python3 tests/bench/preview.py "$@"

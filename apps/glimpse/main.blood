@@ -1,0 +1,47 @@
+namespace glimpse.app
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let first = std.sys.Env.arg(0) ?? ""
+    let bus = first == "--nautilus"
+    if first == "" || first == "--help" {
+        std.sys.Stdio.eprintln("Glimpse · glimpse [--] file-or-URI […]")
+        return if first == "" { 1 } else { 0 }
+    }
+    let args: Vec<str> = []
+    let i: u64 = if first == "--" || bus { 1 } else { 0 }
+    loop {
+        let .Some(arg) = std.sys.Env.arg(i) else { break }
+        args.push(arg.clone())
+        i += 1
+    }
+    if bus && args.len() != 0 || !bus && args.len() == 0 { return 1 }
+    let paths = glimpse.navigation.selection(args)
+    let index = if bus { 0u64 } else { glimpse.navigation.initial(paths, args[0]) }
+    provide { glimpse.gtk.Host } {
+        if glimpse.gtk.Host.init(if bus { 1 } else { 0 }, renderer_hint(args)) == 0 {
+            std.sys.Stdio.eprintln("Glimpse · could not start GTK.")
+            return 2
+        }
+        run(paths, index, bus)
+        glimpse.gtk.Host.shutdown()
+    }
+    0
+}
+
+priv fn renderer_hint(files: [str]) -> i32 {
+    for file in files {
+        let path = std.text.lower(file)
+        for suffix in [".png", ".jpg", ".jpeg", ".glb", ".gltf", ".obj", ".stl", ".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi", ".ogv"] {
+            if path.ends_with(suffix) { return 1 }
+        }
+    }
+    0
+}
+
+test "interactive selections use accelerated composition even when the first argument is text" {
+    assert renderer_hint(["a.txt", "B.GLB"]) == 1
+    assert renderer_hint(["movie.mp4"]) == 1
+    assert renderer_hint(["a.jpg", "b.txt"]) == 1
+    assert renderer_hint(["a.PNG"]) == 1
+    assert renderer_hint(["b.txt"]) == 0
+}

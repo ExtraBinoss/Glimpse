@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Glimpse Editor
+Exec=glimpse-editor -- %f
+Icon=io.github.glimpse.Preview
+Terminal=false
+NoDisplay=true
+Categories=Utility;TextEditor;
+MimeType=text/plain;

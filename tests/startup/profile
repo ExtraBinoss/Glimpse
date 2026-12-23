@@ -1,0 +1,11 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/../.."
+d=$(mktemp -d)
+trap 'sleep .6; rm -rf --one-file-system "$d"' EXIT
+export HOME=$d XDG_RUNTIME_DIR=$d XDG_CONFIG_HOME=$d/config XDG_CACHE_HOME=$d/cache XDG_DATA_HOME=$d/data
+export GDK_BACKEND=wayland GLIMPSE_MPV_SILENT=1 GLIMPSE_MPV_TRACE=1 GLIMPSE_TRACE=1 GSETTINGS_BACKEND=memory
+export DEBUGINFOD_URLS=""
+export PYTHONPATH=tests/desktop PYTHONDONTWRITEBYTECODE=1
+ffmpeg -v error -f lavfi -i testsrc2=size=480x270:rate=15 -t 3 -threads 2 -c:v libx264 "$d/clip.mp4"
+experiments/headless timeout 150 python3 tests/startup/probe.py "$@"

@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+export HOME="$tmp" XDG_RUNTIME_DIR="$tmp" XDG_CACHE_HOME="$tmp/cache"
+cc -std=c23 -Wall -Wextra -Werror media.c $(pkg-config --cflags --libs gio-2.0 json-glib-1.0 cairo-pdf) -o "$tmp/check"
+cd "$tmp"
+ffmpeg -v error -f lavfi -i testsrc2=size=480x270:rate=24 -f lavfi -i sine=sample_rate=44100 -t 1 -threads 2 -c:v libx264 -c:a aac film.mp4
+ffmpeg -v error -f lavfi -i sine=sample_rate=48000 -t 1 -metadata artist=Café track.flac
+ulimit -c 0
+G_DEBUG=fatal-criticals timeout 12 ./check

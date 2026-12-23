@@ -1,0 +1,14 @@
+Package {
+    name: "glimpse.motion"
+    caps: []
+    deps: [
+        Dep {
+            name: "motion"
+            source: .Git {
+                url: "https://github.com/anomalyco/blood.git"
+                rev: "b68f70edb1051339e224bea1d168fd8db9de4cc1"
+                path: "pkg/motion"
+            }
+        }
+    ]
+}

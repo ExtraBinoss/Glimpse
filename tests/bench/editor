@@ -1,0 +1,15 @@
+#!/bin/sh
+# One warm-up followed by five new processes on the same private compositor.
+set -eu
+cd "$(dirname "$0")/../.."
+umask 077
+profile=$(mktemp -d)
+trap 'sleep .6; rm -rf --one-file-system "$profile"' EXIT
+unset DISPLAY WAYLAND_SOCKET WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS
+export HOME="$profile" XDG_RUNTIME_DIR="$profile" XDG_DATA_HOME="$profile/data"
+export XDG_CONFIG_HOME="$profile/config" XDG_CACHE_HOME="$profile/cache" XDG_STATE_HOME="$profile/state"
+export GLIMPSE_MPV_SILENT=1 GLIMPSE_MONITOR=1280x720 GSETTINGS_BACKEND=memory GDK_BACKEND=wayland
+export PYTHONPATH=tests/desktop PYTHONDONTWRITEBYTECODE=1
+clang -std=c23 -Wall -Wextra -Werror -O2 -fPIC -shared tests/bench/editor.c \
+    $(pkg-config --cflags --libs gtk4) -ldl -o "$profile/observe.so"
+experiments/headless timeout 150 python3 tests/bench/editor.py "$@"

@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/../.."
+scripts/build --standalone
+if build/glimpse-standalone --nautilus; then exit 1; else test "$?" -eq 2; fi
+if grep -aq org.gnome.NautilusPreviewer build/glimpse-standalone; then exit 1; fi
+python3 - <<'PY'
+from configparser import ConfigParser
+menu = ConfigParser(interpolation=None)
+menu.read('integrations/dolphin/glimpse.desktop')
+entry = menu['Desktop Entry']
+assert entry['Type']=='Service' and entry['X-KDE-Protocols']=='file'
+assert menu['Desktop Action '+entry['Actions'].strip(';')]['Exec']=='glimpse -- %F'
+PY
+GLIMPSE_BIN=build/glimpse-standalone tests/desktop/run --standalone

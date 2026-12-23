@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Glimpse 3D
+Exec=glimpse-viewer3d -- %F
+Icon=io.github.glimpse.Preview
+Terminal=false
+NoDisplay=true
+Categories=Graphics;Viewer;
+MimeType=model/gltf-binary;model/gltf+json;model/obj;model/stl;

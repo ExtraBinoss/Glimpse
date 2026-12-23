@@ -1,0 +1,63 @@
+#!/bin/sh
+# Bootstrap the pinned Linux toolchain without modifying the system PATH.
+set -eu
+cd "$(dirname "$0")/.."
+test "$(uname -sm)" = "Linux x86_64" || { echo "Setup supports Linux x86-64." >&2; exit 1; }
+for tool in git curl jq sha256sum tar clang pkg-config; do
+    command -v "$tool" >/dev/null || { echo "Missing tool: $tool" >&2; exit 1; }
+done
+pkg-config --print-errors --exists 'gtk4 >= 4.12' json-glib-1.0 freetype2 libseccomp epoxy egl
+rev=$(cat blood.rev)
+tools="$(dirname "$PWD")/toolchain"
+repo="$(dirname "$PWD")/blood"
+if [ ! -x "$tools/glimpse-blood-dev" ] || [ ! -d "$tools/glimpse-std-store" ] ||
+   [ "$(cat "$tools/glimpse-blood-dev.rev" 2>/dev/null || true)" != "$rev" ]; then
+    if [ ! -e "$repo" ]; then
+        checkout=$(mktemp -d "$(dirname "$PWD")/.blood-src.XXXXXXXX")
+        trap 'rm -rf "$checkout"' EXIT
+        git init -q "$checkout"
+        git -C "$checkout" remote add origin https://github.com/anomalyco/blood.git
+        git -C "$checkout" fetch --depth 1 origin "$rev"
+        git -C "$checkout" checkout --detach "$rev"
+        mv -T "$checkout" "$repo"
+        trap - EXIT
+    fi
+    if [ "$(git -C "$repo" rev-parse HEAD)" != "$rev" ] || [ -n "$(git -C "$repo" status --porcelain)" ]; then
+        echo "Expected a clean ../blood checkout at $rev. Use a fresh parent directory." >&2
+        exit 1
+    fi
+    if [ -e "$tools/glimpse-blood-dev.rev" ] && [ "$(cat "$tools/glimpse-blood-dev.rev")" != "$rev" ]; then
+        echo "Another Blood revision is already installed. Use a fresh parent directory." >&2
+        exit 1
+    fi
+    mkdir -p "$tools"
+    manifest="$repo/.github/release/seed.json"
+    tag=$(jq -er .tag "$manifest")
+    archive="blood-${tag#v}-linux-x86_64.tar.gz"
+    file="$tools/$archive"
+    expected=$(jq -er '.sha256["linux-x86_64"]' "$manifest")
+    tmp=$(mktemp -d "$tools/.seed.XXXXXXXX")
+    trap 'rm -rf "$tmp"' EXIT
+    if [ ! -f "$file" ]; then
+        curl -fL --retry 2 "https://github.com/anomalyco/blood/releases/download/$tag/$archive" -o "$tmp/$archive"
+        printf '%s  %s\n' "$expected" "$tmp/$archive" | sha256sum -c -
+        mv "$tmp/$archive" "$file"
+    fi
+    printf '%s  %s\n' "$expected" "$file" | sha256sum -c -
+    tar -xzf "$file" -C "$tmp"
+    (
+        cd "$repo"
+        export PATH="$tmp:$PATH" BLOOD_TOOLCHAIN=local BLOOD_TOOLCHAIN_AUTO=0
+        unset BLOOD_STD_STORE BLOOD_DB
+        blood load --stage-only .
+        blood build --dev blood.drive.main -o "$tools/glimpse-blood-dev"
+        "$tools/glimpse-blood-dev" build --std-store "$tools/glimpse-std-store"
+        printf '%s\n' "$rev" > "$tools/glimpse-blood-dev.rev"
+    )
+fi
+scripts/blood pkg fetch
+scripts/build
+if [ ! -f build/engines/player.so ]; then
+    echo "Media playback skipped. Install mpv-devel or run bindings/mpv/prepare, then rerun scripts/setup." >&2
+fi
+echo "Ready. Try ./build/glimpse README.md"

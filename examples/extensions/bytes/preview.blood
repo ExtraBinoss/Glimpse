@@ -1,0 +1,59 @@
+namespace local.bytes
+
+priv const HELLO: str = "GPX/1\n"
+priv const HEX: str = "0123456789abcdef"
+
+priv fn append_hex(mut out: std.bytes.Bytes, value: u8) {
+    out.push_byte(HEX.byte(value.to_u64() / 16))
+    out.push_byte(HEX.byte(value.to_u64() % 16))
+}
+
+priv fn preview(data: [u8]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(512)
+    out.push_str("GPX/1 OK\nPréfixe lu · ${data.len} octets\n")
+    for i in 0..std.num.min(data.len, 128) {
+        if i % 16 == 0 {
+            out.push_str("\n00")
+            append_hex(mut out, i.to_u8())
+            out.push_str("   ")
+        }
+        append_hex(mut out, data[i])
+        out.push_str(" ")
+    }
+    out.push_str("\n")
+    move out
+}
+
+priv fn serve() -> u8 needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let input = std.bytes.Bytes.new()
+    while input.len() < HELLO.len() {
+        if std.sys.Stdio.read_in(mut input)? == 0 { return 1 }
+    }
+    if input.len() != HELLO.len() || (input.to_str() ?? "") != HELLO { return 1 }
+    std.sys.Stdio.write_out(HELLO)?
+    input.clear()
+    while std.sys.Stdio.read_in(mut input)? != 0 {
+        if input.len() > 65536 { return 1 }
+    }
+    let reply = preview(input.view_of())
+    std.sys.Stdio.write_out(reply.view_of())?
+    0
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host } { serve() ?? 1 }
+}
+
+test "binary prefix is printable GPX text" {
+    let data: [u8; 4] = [0, 1, 254, 255]
+    let reply = preview(data)
+    assert (reply.to_str() ?? "") == "GPX/1 OK\nPréfixe lu · 4 octets\n\n0000   00 01 fe ff \n"
+}
+
+test "full input reports its length and shows eight rows only" {
+    let data = Vec.zeroed_u8(65536)
+    let reply = preview(data.view_of())
+    let text = reply.to_str() ?? ""
+    assert text.contains("65536 octets") && text.contains("\n0070   ")
+    assert !text.contains("\n0080   ") && reply.len() < 4096
+}

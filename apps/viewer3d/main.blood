@@ -1,0 +1,66 @@
+namespace glimpse.viewer3d
+
+priv extern service Window {
+    fn init(multiple: i32) -> i32 = "gp_window_init"
+    fn open(path: [u8]) = "gp_window_open"
+    fn next(shader: fn(mut [u8], [u8], u64, u64, i32)) -> i32 = "gp_window_next"
+    fn fullscreen() = "gp_window_fullscreen"
+    fn close() = "gp_window_close"
+}
+
+priv fn help() needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("Glimpse 3D · viewer3d [--] MODEL [MODEL …]")
+    std.sys.Stdio.eprintln("Local formats · GLB, glTF, OBJ and STL.")
+    std.sys.Stdio.eprintln("Drag to rotate, Shift + drag to pan, scroll to zoom.")
+    std.sys.Stdio.eprintln("Active view · +/− zoom, 0 reset view, F toggle wireframe.")
+    std.sys.Stdio.eprintln("←/→ previous or next model, F11 full screen, Esc quit.")
+}
+
+priv fn run(files: [str]) needs { Window } {
+    let index = 0u64
+    defer Window.close()
+    Window.open(files[index])
+    loop {
+        match Window.next(liquid.glass.render) {
+            1 => index = if index == 0 { files.len - 1 } else { index - 1 }
+            2 => index = (index + 1) % files.len
+            3 => {
+                Window.fullscreen()
+                continue
+            }
+            _ => break
+        }
+        if files.len > 1 { Window.open(files[index]) }
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
+    let first = std.sys.Env.arg(0) ?? ""
+    if first == "--help" || first == "-h" {
+        help()
+        return 0
+    }
+    let files: Vec<str> = []
+    let i = if first == "--" { 1u64 } else { 0u64 }
+    loop {
+        let .Some(path) = std.sys.Env.arg(i) else { break }
+        if path == "" || first != "--" && path.starts_with("-") || path.contains("://") {
+            help()
+            return 1
+        }
+        files.push(path.clone())
+        i += 1
+    }
+    if files.len() == 0 {
+        help()
+        return 1
+    }
+    provide { Window } {
+        if Window.init(if files.len() > 1 { 1 } else { 0 }) == 0 {
+            std.sys.Stdio.eprintln("Glimpse 3D · Could not open the GTK window.")
+            return 2
+        }
+        run(files)
+    }
+    0
+}

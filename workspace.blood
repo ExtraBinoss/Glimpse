@@ -1,0 +1,1 @@
+Workspace { members: ["apps/*", "packages/*", "pkg/*", "plugins/*", "bindings/*"] }

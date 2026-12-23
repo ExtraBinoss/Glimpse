@@ -1,0 +1,8 @@
+namespace glimpse.image
+
+test "image preview allows zoom and limits encoded input" {
+    let p = plugin()
+    assert p.id == "image"
+    assert p.max_bytes <= 33554432
+    assert p.zoom && !p.edit && !p.exportable
+}

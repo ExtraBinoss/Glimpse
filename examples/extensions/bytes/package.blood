@@ -1,0 +1,5 @@
+Package {
+    name: "local.bytes"
+    entry: "local.bytes.main"
+    caps: [.Stdio]
+}

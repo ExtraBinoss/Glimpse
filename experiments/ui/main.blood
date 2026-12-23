@@ -1,0 +1,74 @@
+namespace ui_probe
+
+struct State {
+    book: ui.SharedDocument
+    pane: ui.authority.Owner
+}
+
+priv fn draw(s: State, mut v: ui.View<u64>) {
+    v.editor("poem", "Éditeur", s.book, s.pane)
+}
+
+priv fn panel(_s: u64, mut v: ui.View<u64>) {
+    v.col("body", ui.Box { h: .Fill, gap: 8.0 }) { mut v =>
+        v.label("Été à Nîmes — Glimpse")
+        v.button("focus", "Essai clavier", 0)
+        v.surface("preview", 1, .Fill, .Fill)
+    }
+}
+
+priv fn on(mut _s: u64, move _msg: u64, move cmds: ui.Cmds<u64>) -> ui.Cmds<u64> {
+    move cmds
+}
+
+priv fn window() -> u8 needs { ui.WindowHost } {
+    let sh = ui.Window.open(480.0, 240.0, "Glimpse • Été", .Dark, .Standard {})
+    if !sh.is_open() { return 2 }
+    defer sh.close()
+    let rgba: [u8; 4] = [255, 0, 0, 255]
+    assert !sh.upload_external(ui.ExternalSlot { raw: 1 }, rgba, 1, 1, .Rgba8)
+    let scene = ui.Scene.new<u64>(480.0, 240.0)
+    let state = 0u64
+    let text = ui.OutlineText {}
+    let events = std.buf.filled<ui.engine.HostEvent>(32, ui.engine.HostEvent { kind: 0, mods: 0, a: 0, b: 0, t_ns: 0 })
+    for i in 0..48u64 {
+        let into = std.buf.slice_mut<ui.engine.HostEvent>(mut events, 0, 32)
+        let _ = sh.poll_inputs_with(16, mut into, mut scene, mut state, text, panel, on)
+        if i == 12 {
+            sh.set_logical_size(640, 320)
+            assert sh.set_ui_scale(1250) && sh.ui_scale() == 1.25
+            scene.invalidate()
+        }
+        if i == 24 {
+            scene.input_with(mut state, .Key { key: .Tab }, panel, on)
+            assert scene.focused() == ui.key("body").child("focus")
+        }
+        let kind = scene.step_host_with(state, mut sh, panel)
+        if !(kind is .Idle) { let _ = sh.present(mut scene, kind, false) }
+    }
+    0
+}
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost } { window() }
+}
+
+test "disabled pane refuses edits, enabled pane edits the second line" {
+    let scene = ui.Scene.open_in<u64>(1, 16, 360.0, 160.0)
+    let shell = ui.Window.headless(.Dark)
+    let text = ui.OutlineText {}
+    let .Some(book) = ui.SharedDocument.new(ui.key("doc"), "Été\nà Nîmes", ui.doc.HistoryLimit {}, 1) else { assert false; return }
+    let .Some(pane) = book.mount(ui.key("pane"), 1) else { assert false; return }
+    let s = State { book: move book, pane }
+    let field = ui.key("poem")
+    let at = ui.doc.Selection { anchor: 6, caret: 6 }
+    assert s.book.lifetimes.set_enabled(pane, false)
+    let _ = scene.step_with(s, mut shell, text, draw)
+    assert scene.edit_document(mut s.book, field, 0, .Replace { selection: at, text: "!" }) is .None
+    assert s.book.lifetimes.set_enabled(pane, true)
+    scene.invalidate()
+    let _ = scene.step_with(s, mut shell, text, draw)
+    let delta = scene.edit_document(mut s.book, field, 0, .Replace { selection: at, text: "!" })
+    assert delta == .Some(ui.doc.EditDelta { at: 6, deleted_len: 0, inserted_len: 1, rev: 1 })
+    assert scene.edit_document(mut s.book, field, 1, .Undo) is .Some(_)
+}

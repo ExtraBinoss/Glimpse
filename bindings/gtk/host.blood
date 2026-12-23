@@ -1,0 +1,52 @@
+namespace glimpse.gtk
+
+pub extern service Host {
+    fn init(bus: i32, interactive: i32) -> i32 = "gp_init"
+    fn next(shader: fn(mut [u8], [u8], u64, u64, i32), token: fn([u8]) -> i32) -> i32 = "gp_next"
+    fn time_ms() -> u64 = "gp_time_ms"
+    fn reduced() -> i32 = "gp_reduced"
+    fn motion(opacity: f64, offset: f64, active: i32) = "gp_motion"
+    fn field(key: i32, mut value: [u8]) -> u64 = "gp_field"
+    fn metric(key: i32) -> f64 = "gp_metric"
+    fn size() -> i64 = "gp_size"
+    fn generation() -> u64 = "gp_generation"
+    fn kind() -> i32 = "gp_kind"
+    fn load(path: [u8], request: u64, index: u64, count: u64) = "gp_begin"
+    fn selection(delta: i32) -> i32 = "gp_bus_selection"
+    fn display(page: [u8]) = "gp_display"
+    fn camera(scale: f64, x: f64, y: f64) = "gp_camera"
+    fn launch(default_app: i32) = "gp_launch"
+    fn fullscreen() = "gp_fullscreen"
+    fn idle() -> i32 = "gp_idle"
+    fn shutdown() = "gp_shutdown"
+}
+
+pub fn field(key: i32) -> str needs { Host } {
+    // A normal URI, basename or MIME type fits in the first buffer.
+    let bytes = Vec.zeroed_u8(256)
+    let n = Host.field(key, mut bytes)
+    if n > 65536 { return "" }
+    if n > 256 {
+        bytes = Vec.zeroed_u8(n)
+        if Host.field(key, mut bytes) != n { return "" }
+    }
+    std.text.from_utf8_lossy(bytes[0..n])
+}
+
+/// Only this adapter knows the wire numbers from window/host.h.
+@derive(Copy)
+pub enum Action {
+    Close, Ready, Show, Navigate(i32), OpenWith, DefaultApp, Fullscreen,
+    ZoomIn, ZoomOut, Fit, Actual, Pan, Resize, Tick, ToggleControls,
+}
+
+pub fn next_action() -> Action needs { Host } {
+    match Host.next(liquid.glass.render, glimpse.editorui.token) {
+        0 => .Close, 1 => .Ready, 2 => .Show,
+        3 => .Navigate(-1), 4 => .Navigate(1),
+        5 => .Navigate(-2), 6 => .Navigate(2),
+        7 => .OpenWith, 8 => .DefaultApp, 9 => .Fullscreen,
+        10 => .ZoomIn, 11 => .ZoomOut, 12 => .Fit,
+        13 => .Actual, 14 => .Pan, 16 => .Tick, 17 => .ToggleControls, _ => .Resize,
+    }
+}

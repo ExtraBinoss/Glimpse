@@ -1,0 +1,20 @@
+#!/bin/sh
+# Extract signed Fedora RPMs under the sibling toolchain, never into /usr.
+set -eu
+cd "$(dirname "$0")/../.."
+dest="$PWD/../toolchain/mpv"
+if test -f "$dest/include/mpv/client.h" && test -f "$dest/lib64/libmpv.so"; then
+    exit 0
+fi
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+cd "$tmp"
+dnf --repo=fedora --repo=updates --repo=rpmfusion-free --repo=rpmfusion-free-updates \
+    download --resolve mpv-libs.x86_64 mpv-devel.x86_64
+for rpm in ./*.rpm; do
+    rpmkeys --checksig "$rpm"
+    rpm2cpio "$rpm" > archive.cpio
+    cpio -id < archive.cpio
+done
+mkdir -p "$dest"
+cp -a usr/. "$dest/"

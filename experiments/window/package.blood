@@ -1,0 +1,5 @@
+Package {
+    name: "window_bench"
+    entry: "window_bench.main"
+    deps: [ Dep { name: "ui", allow_ffi: true } ]
+}

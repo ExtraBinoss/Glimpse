@@ -1,0 +1,45 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+icons=data/icons
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+# Preserve the original artwork, transparency and proportions on every platform.
+for size in 16 24 32 48 64 96 128 256 512 1024; do
+    magick "$icons/source.png" -colorspace RGB -resize "${size}x${size}" -colorspace sRGB -strip \
+        -dither None -colors 256 -define png:exclude-chunks=date,time "$tmp/$size.png"
+done
+cp "$tmp/96.png" packages/design/brand.png
+for size in 16 24 32 48 64 128 256 512; do cp "$tmp/$size.png" "$icons/$size.png"; done
+magick "$icons/source.png" -resize 512x512 -quality 91 -strip "$icons/Glimpse.webp"
+for size in 16 24 32 48 64 128 256 512 1024; do
+    magick "$tmp/$size.png" -strip "PNG32:$tmp/$size.png"
+done
+# PNG-backed ICO directory, including a 256px entry (dimension byte zero).
+perl -e '
+    my $offset = 6 + 16 * scalar @ARGV;
+    my $dir = pack("vvv",0,1,scalar @ARGV);
+    my $payload = "";
+    for (@ARGV) {
+        open my $f, "<:raw", $_ or die $!;
+        local $/;
+        my $png = <$f>;
+        my $n = unpack("N", substr($png,16,4)) % 256;
+        $dir .= pack("CCCCvvVV",$n,$n,0,0,1,32,length($png),$offset);
+        $offset += length($png);
+        $payload .= $png;
+    }
+    print $dir,$payload;
+' "$tmp/16.png" "$tmp/24.png" "$tmp/32.png" "$tmp/48.png" "$tmp/64.png" "$tmp/128.png" "$tmp/256.png" > "$icons/Glimpse.ico"
+# Modern macOS uses sized PNG payloads, with big-endian lengths including headers.
+perl -e '
+    my $body = "";
+    for (@ARGV) {
+        my ($type, $path) = split /=/, $_, 2;
+        open my $f, "<:raw", $path or die $!;
+        local $/;
+        my $png = <$f>;
+        $body .= pack("a4N", $type, 8 + length($png)) . $png;
+    }
+    print pack("a4N", "icns", 8 + length($body)), $body;
+' icp4="$tmp/16.png" icp5="$tmp/32.png" icp6="$tmp/64.png" ic07="$tmp/128.png" ic08="$tmp/256.png" ic09="$tmp/512.png" ic10="$tmp/1024.png" > "$icons/Glimpse.icns"

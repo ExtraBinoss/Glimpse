@@ -1,0 +1,14 @@
+Package {
+    name: "glimpse.manager"
+    src: "."
+    caps: []
+    deps: [
+        Dep { name: "glimpse.core" }
+        Dep { name: "glimpse.sdk" }
+        Dep { name: "glimpse.text" }
+        Dep { name: "glimpse.image" }
+        Dep { name: "glimpse.video" }
+        Dep { name: "glimpse.audio" }
+        Dep { name: "glimpse.model3d" }
+    ]
+}

@@ -1,0 +1,71 @@
+namespace glimpse.motion
+
+priv const ENTER_MS: u64 = 180
+priv const EXIT_MS: u64 = 120
+priv const TRAVEL: f64 = 6.0
+
+@derive(Copy)
+pub struct Frame {
+    pub opacity: f64
+    pub offset_y: f64
+    pub active: bool
+}
+
+@derive(Copy)
+pub struct Controls {
+    priv visible: bool
+    priv start_ms: u64
+    priv origin: Frame
+}
+
+priv fn settled(visible: bool) -> Frame {
+    Frame {
+        opacity: if visible { 1.0 } else { 0.0 },
+        offset_y: if visible { 0.0 } else { TRAVEL },
+        active: false,
+    }
+}
+
+pub fn hidden() -> Controls {
+    Controls { visible: false, start_ms: 0, origin: settled(false) }
+}
+
+priv fn current(state: Controls, now_ms: u64) -> Frame {
+    if !state.origin.active { return state.origin }
+    let duration = if state.visible { ENTER_MS } else { EXIT_MS }
+    let elapsed = if now_ms > state.start_ms { now_ms - state.start_ms } else { 0 }
+    let target = settled(state.visible)
+    if elapsed >= duration { return target }
+    let u = (elapsed.to_f64() / duration.to_f64()).to_f32()
+    let curve = if state.visible { motion.Ease.snap() } else { motion.Ease.exit() }
+    let slide = motion.ease_at(curve, u).to_f64()
+    let fade = motion.ease_at(.Smoothstep, u).to_f64()
+    Frame {
+        opacity: state.origin.opacity + (target.opacity - state.origin.opacity) * fade,
+        offset_y: state.origin.offset_y + (target.offset_y - state.origin.offset_y) * slide,
+        active: true,
+    }
+}
+
+@derive(Copy)
+pub enum Mode { Full, Reduced }
+
+/// Sample using monotonic milliseconds. On reversal, start from the exact current pose.
+pub fn sample(mut state: Controls, visible: bool, now_ms: u64, mode: Mode) -> Frame {
+    if mode is .Reduced {
+        state.visible = visible
+        state.origin = settled(visible)
+        return state.origin
+    }
+    let pose = current(state, now_ms)
+    if state.visible != visible {
+        state.visible = visible
+        state.start_ms = now_ms
+        state.origin = pose
+        let target = settled(visible)
+        state.origin.active = pose.opacity != target.opacity || pose.offset_y != target.offset_y
+        return state.origin
+    }
+    if !pose.active { state.origin = pose }
+    pose
+}

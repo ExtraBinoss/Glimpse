@@ -1,0 +1,8 @@
+Package {
+    name: "glimpse.video"
+    src: "."
+    caps: []
+    deps: [
+        Dep { name: "glimpse.sdk" }
+    ]
+}

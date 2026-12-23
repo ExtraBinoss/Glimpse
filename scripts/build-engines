@@ -1,0 +1,21 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+mkdir -p build/engines
+module() {
+    dest=build/engines/$1.so
+    shift
+    clang -std=gnu23 -fPIC -shared -O2 -Wl,-z,defs "$@" $(pkg-config --cflags --libs gtk4) -lm -o "$dest.new.$$"
+    mv -f "$dest.new.$$" "$dest"
+}
+module viewer3d bindings/models/import/scene.c bindings/models/view/viewer.c $(pkg-config --cflags --libs epoxy)
+if pkg-config --exists mpv; then
+    module player bindings/mpv/player.c $(pkg-config --cflags --libs mpv epoxy egl)
+elif test -f ../toolchain/mpv/include/mpv/client.h; then
+    module player bindings/mpv/player.c -I../toolchain/mpv/include -L../toolchain/mpv/lib64 \
+        '-Wl,--disable-new-dtags,-rpath,$ORIGIN/../../../toolchain/mpv/lib64' -lmpv $(pkg-config --cflags --libs epoxy egl)
+else
+    echo "libmpv missing. Run bindings/mpv/prepare and rebuild for media support." >&2
+fi
+module formats bindings/formats/formats.c $(pkg-config --cflags --libs json-glib-1.0 freetype2) -ldl
+module extensions bindings/extensions/host.c $(pkg-config --cflags --libs libseccomp)

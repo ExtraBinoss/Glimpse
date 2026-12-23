@@ -1,0 +1,40 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/../.."
+profile=$(mktemp -d)
+trap 'sleep .6; rm -r --one-file-system -- "$profile"' EXIT
+export HOME=$profile XDG_RUNTIME_DIR=$profile XDG_DATA_HOME=$profile/data XDG_CONFIG_HOME=$profile/config XDG_CACHE_HOME=$profile/cache
+export GDK_BACKEND=wayland GLIMPSE_TRACE=1 GSETTINGS_BACKEND=memory GLIMPSE_MPV_SILENT=1
+export PYTHONPATH=tests/desktop PYTHONDONTWRITEBYTECODE=1
+mkdir "$profile/root"
+transaction() {
+    unshare -Ur python3 packaging/fedora/transaction.py "$profile/root" "$@"
+}
+transaction install "$PWD"/build/rpm/x86_64/glimpse-*.rpm
+usr="$profile/root/usr"
+export PATH="$usr/bin:$PATH" XDG_DATA_DIRS="$usr/share:/usr/share"
+if test -f ../toolchain/mpv/lib64/libmpv.so; then
+    export LD_LIBRARY_PATH="$PWD/../toolchain/mpv/lib64"
+fi
+for exe in glimpse glimpse-editor glimpse-player glimpse-viewer3d; do
+    "$usr/bin/$exe" --help
+done
+for target in "$usr/bin/glimpse" "$usr/bin/glimpse-"[epv]* "$usr/libexec/glimpse/engines/"*.so; do
+    if readelf -d "$target" | grep -Eq 'RPATH|RUNPATH'; then exit 1; fi
+    log="$profile/$(basename "$target").ldd"
+    ldd "$target" > "$log"
+    if grep 'not found' "$log"; then exit 1; fi
+    case "$target" in
+        *player*) grep -q libmpv "$log" ;;
+        *) if grep -Ei 'libmpv|libassimp' "$log"; then exit 1; fi ;;
+    esac
+    echo "$(basename "$target") · $(wc -l < "$log") lignes ldd"
+done
+desktop-file-validate "$usr"/share/applications/*.desktop
+update-desktop-database "$usr/share/applications"
+printf "Un été à Nîmes\n" > "$HOME/Mon été.txt"
+experiments/headless timeout 40 python3 packaging/fedora/check.py
+transaction erase
+test ! -e "$usr/libexec/glimpse"
+test -z "$(find "$usr/bin" "$usr/share" -name '*glimpse*' -print)"
+echo "RPM · installation, lancement et retrait vérifiés"

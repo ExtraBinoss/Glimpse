@@ -1,0 +1,60 @@
+#!/bin/sh
+set -eu
+project=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd -P)
+data=${XDG_DATA_HOME:-"$HOME/.local/share"}
+id=io.github.glimpse.Preview
+bin="$HOME/.local/bin/glimpse"
+desktop="$data/applications/$id.desktop"
+
+# Use links so upgrades follow the build and removal never deletes a copy.
+manage_link() {
+    src=$1
+    dest=$2
+    if [ "$(readlink -- "$dest" || true)" = "$src" ]; then
+        if [ "$mode" = remove ]; then
+            rm -- "$dest"
+        fi
+    elif [ "$mode" = check ]; then
+        if [ -e "$dest" ] || [ -L "$dest" ]; then
+            echo "Existing file left untouched — $dest" >&2
+            exit 1
+        fi
+        test -f "$src" || { echo "Missing file — $src" >&2; exit 1; }
+    elif [ "$mode" = install ]; then
+        mkdir -p -- "$(dirname -- "$dest")"
+        ln -sT -- "$src" "$dest"
+    fi
+}
+
+links() {
+    mode=$1
+    manage_link "$project/build/glimpse" "$bin"
+    for size in 16 24 32 48 64 128 256 512; do
+        manage_link "$project/data/icons/$size.png" "$data/icons/hicolor/${size}x${size}/apps/$id.png"
+    done
+    manage_link "$project/data/$id.desktop" "$desktop"
+}
+
+previewer="$project/integrations/nautilus/previewer"
+case "$*" in
+    '--remove --nautilus')
+        "$previewer" disable
+        links remove ;;
+    --remove) links remove ;;
+    ''|--nautilus|'--nautilus --replace-sushi')
+        test -x "$project/build/glimpse" || { echo "Run scripts/setup before installation." >&2; exit 1; }
+        links check
+        if [ "${1:-}" = --nautilus ]; then
+            shift
+            "$previewer" enable "$@"
+        fi
+        links install
+        if [ "$(command -v glimpse || true)" != "$bin" ]; then
+            echo "Put $HOME/.local/bin first in your GNOME session PATH for Open With." >&2
+        fi
+        ;;
+    *) echo "Usage: $0 [--nautilus [--replace-sushi]] | --remove [--nautilus]" >&2; exit 2 ;;
+esac
+if command -v update-desktop-database >/dev/null && [ -d "$data/applications" ]; then
+    update-desktop-database "$data/applications"
+fi

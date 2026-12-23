@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/../.."
+profile=$(mktemp -d)
+trap 'sleep .6; rm -rf --one-file-system "$profile"' EXIT
+unset DISPLAY WAYLAND_SOCKET WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS
+export HOME=$profile XDG_RUNTIME_DIR=$profile XDG_DATA_HOME=$profile/data XDG_CONFIG_HOME=$profile/config XDG_CACHE_HOME=$profile/cache XDG_STATE_HOME=$profile/state
+export NO_AT_BRIDGE=1 PYTHONPATH=tests/desktop PYTHONDONTWRITEBYTECODE=1 GDK_BACKEND=wayland GLIMPSE_TRACE=1 GSETTINGS_BACKEND=memory
+build/viewer3d --help
+if build/viewer3d https://example.invalid/scene.glb 2>/dev/null; then exit 1; else test "$?" -eq 1; fi
+python3 bindings/models/import/tests/fixtures.py "$profile/models"
+experiments/headless python3 apps/viewer3d/check.py

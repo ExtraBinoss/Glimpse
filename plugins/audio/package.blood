@@ -1,0 +1,8 @@
+Package {
+    name: "glimpse.audio"
+    src: "."
+    caps: []
+    deps: [
+        Dep { name: "glimpse.sdk" }
+    ]
+}

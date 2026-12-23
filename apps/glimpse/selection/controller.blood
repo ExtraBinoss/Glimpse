@@ -1,0 +1,98 @@
+namespace glimpse.app
+
+priv fn run(paths: [str], initial: u64, bus: bool) needs { glimpse.gtk.Host } {
+    let controls = glimpse.motion.hidden()
+    let visible = true
+    let index = initial
+    let generation: u64 = 0
+    let camera = glimpse.viewport.Camera {}
+    let active: Option<glimpse.sdk.Session> = .None
+    defer release(mut active)
+    if !bus {
+        generation += 1
+        glimpse.gtk.Host.load(paths[index], generation, index, paths.len)
+    }
+    loop {
+        let action = glimpse.gtk.next_action()
+        match action {
+            .Close => {
+                release(mut active)
+                if !bus || glimpse.gtk.Host.idle() == 0 { break }
+                camera = glimpse.viewport.Camera {}
+                controls = glimpse.motion.hidden()
+            }
+            .Tick => animate(mut controls, visible)
+            .ToggleControls => {
+                visible = !visible
+                animate(mut controls, visible)
+            }
+            .Ready => {
+                if glimpse.gtk.Host.generation() == generation {
+                    camera = glimpse.viewport.Camera {}
+                    release(mut active)
+                    active = .Some(present(generation))
+                    let kind = glimpse.gtk.Host.kind()
+                    if kind == 2 || kind == 3 || kind == 7 { sync_camera(mut camera) }
+                    visible = true
+                    animate(mut controls, visible)
+                }
+            }
+            .Show => {
+                release(mut active)
+                generation += 1
+                glimpse.gtk.Host.load(glimpse.gtk.field(3), generation, 0, 0)
+            }
+            .Navigate(delta) => {
+                if bus {
+                    let _ = glimpse.gtk.Host.selection(delta)
+                } else if paths.len > 1 {
+                    release(mut active)
+                    index = adjacent(index, paths.len, delta)
+                    generation += 1
+                    glimpse.gtk.Host.load(paths[index], generation, index, paths.len)
+                }
+            }
+            .OpenWith => glimpse.gtk.Host.launch(0)
+            .DefaultApp => glimpse.gtk.Host.launch(1)
+            .Fullscreen => glimpse.gtk.Host.fullscreen()
+            _ => {
+                let .Some(s) = active else { continue }
+                if !s.supports(.Zoom) { continue }
+                match action {
+                    .ZoomIn => camera.zoom(1.25)
+                    .ZoomOut => camera.zoom(0.8)
+                    .Fit => camera = glimpse.viewport.Camera {}
+                    .Actual => camera = glimpse.viewport.Camera { auto_fit: false }
+                    .Pan => {
+                        camera.x += glimpse.gtk.Host.metric(4)
+                        camera.y += glimpse.gtk.Host.metric(5)
+                    }
+                    _ => {}
+                }
+                sync_camera(mut camera)
+            }
+        }
+    }
+}
+
+priv fn adjacent(index: u64, count: u64, delta: i32) -> u64 {
+    if delta < 0 { return if index == 0 { count - 1 } else { index - 1 } }
+    (index + 1) % count
+}
+
+test "selection wraps in either direction" {
+    assert adjacent(0, 3, -1) == 2
+    assert adjacent(2, 3, 1) == 0
+}
+
+priv fn release(mut active: Option<glimpse.sdk.Session>) {
+    let .Some(s) = active.take() else { return }
+    let session = s
+    session.close()
+}
+
+priv fn animate(mut controls: glimpse.motion.Controls, visible: bool) needs { glimpse.gtk.Host } {
+    let pose = glimpse.motion.sample(mut controls, visible, glimpse.gtk.Host.time_ms(),
+        if glimpse.gtk.Host.reduced() != 0 { .Reduced } else { .Full })
+    glimpse.gtk.Host.motion(pose.opacity, pose.offset_y, if pose.active { 1 } else { 0 })
+}

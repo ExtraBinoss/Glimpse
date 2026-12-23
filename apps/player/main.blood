@@ -1,0 +1,58 @@
+namespace glimpse.player
+
+priv extern service Window {
+    fn init(multiple: i32) -> i32 = "gp_standalone_init"
+    fn open(path: [u8]) -> i32 = "gp_standalone_open"
+    fn next(shader: fn(mut [u8], [u8], u64, u64, i32)) -> i32 = "gp_standalone_next"
+    fn toggle() = "gp_standalone_toggle"
+    fn fullscreen() = "gp_standalone_fullscreen"
+    fn close() = "gp_standalone_close"
+}
+
+priv fn run(files: [str]) -> u8 needs { Window } {
+    defer Window.close()
+    let current = 0u64
+    if Window.open(files[current]) == 0 { return 1 }
+    loop {
+        match Window.next(liquid.glass.render) {
+            1 => Window.toggle()
+            2 => Window.fullscreen()
+            3 => {
+                if files.len == 1 { continue }
+                current = if current == 0 { files.len - 1 } else { current - 1 }
+                if Window.open(files[current]) == 0 { return 1 }
+            }
+            4 => {
+                if files.len == 1 { continue }
+                current = (current + 1) % files.len
+                if Window.open(files[current]) == 0 { return 1 }
+            }
+            _ => return 0
+        }
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Stdio } {
+    let first = std.sys.Env.arg(0) ?? ""
+    let i: u64 = if first == "--" { 1 } else { 0 }
+    let files: Vec<str> = []
+    loop {
+        let .Some(path) = std.sys.Env.arg(i) else { break }
+        files.push(path.clone())
+        i += 1
+    }
+    let help = first == "--help" || first == "-h"
+    if help || files.len() == 0 {
+        std.sys.Stdio.eprintln("Glimpse · player [--] FILE [FILE …]")
+        std.sys.Stdio.eprintln("Use local paths or file URIs.")
+        std.sys.Stdio.eprintln("Space or Enter  play/pause    Page Up/Down  previous/next    F11  full screen    Esc  back    Q  quit")
+        return if help { 0 } else { 1 }
+    }
+    provide { Window } {
+        if Window.init(if files.len() > 1 { 1 } else { 0 }) == 0 {
+            std.sys.Stdio.eprintln("Glimpse · Could not open the GTK window.")
+            return 2
+        }
+        run(files)
+    }
+}

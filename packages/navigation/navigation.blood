@@ -1,0 +1,82 @@
+namespace glimpse.navigation;
+
+priv const LIMIT: u64 = 1024;
+
+/// Decode only local file URIs. Reject embedded NULs before passing a path to Fs.
+priv fn local_file(arg: str) -> str fails { std.NotFound, std.Malformed } {
+    let parts = arg.split_once(":")?
+    if !parts.before.eq_ignore_ascii_case("file") || !parts.after.starts_with("/") {
+        fail std.NotFound {}
+    }
+    let raw: str = parts.after
+    if raw.starts_with("//") {
+        let authority = raw.strip_prefix("//")?.split_once("/")?
+        if authority.before != "" && !authority.before.eq_ignore_ascii_case("localhost") {
+            fail std.NotFound {}
+        }
+        raw = std.text.concat("/", authority.after)
+    }
+    let end: u64 = std.text.find_byte_in(raw, 0, raw.len, 35u8)
+    end = std.text.find_byte_in(raw, 0, end, 63u8)
+    let bytes: [u8] = raw
+    let path: str = ""
+    std.enc.push_percent_decode(mut path, std.text.from_utf8_slice(bytes[0..end])?)?
+    if std.text.find_byte_in(path, 0, path.len, 0u8) < path.len {
+        fail std.NotFound {}
+    }
+    path
+}
+
+priv fn resolve(arg: str) -> str {
+    local_file(arg) ?? arg.clone()
+}
+
+/// Match URI schemes before the first slash, including forms without an authority.
+priv fn has_scheme(path: str) -> bool {
+    let bytes: [u8] = path
+    if bytes.len == 0 || !std.text.is_ascii_alpha(bytes[0]) { return false }
+    for i in 1u64..bytes.len {
+        let c = bytes[i]
+        if c == 58u8 { return true }
+        if !std.text.is_ascii_alpha(c) && !std.text.is_ascii_digit(c) && c != 43u8 && c != 45u8 && c != 46u8 {
+            return false
+        }
+    }
+    false
+}
+
+/// The arguments exclude argv[0]. Explicit selections preserve order and duplicates.
+pub fn selection(args: [str]) -> Vec<str> needs { std.sys.Fs } {
+    let paths: Vec<str> = Vec.new()
+    for arg in args {
+        paths.push(resolve(arg))
+    }
+    if args.len != 1 { return paths }
+    let selected: str = paths[0].clone()
+    if selected == "" || selected.ends_with("/") || has_scheme(selected) {
+        return paths
+    }
+    let leaf: str = std.path.file_name(selected) ?? ""
+    if leaf == "" { return paths }
+    let parent: str = selected.strip_suffix(leaf) ?? ""
+    let dir: str = if parent == "" { "." } else { parent.clone() }
+    let entries: Vec<std.sys.DirEntry> = std.sys.Fs.list(dir) ?? Vec.new()
+    for i in 0..entries.len() {
+        if i >= LIMIT || paths.len() >= LIMIT { break }
+        let entry = entries[i]
+        if entry.kind is std.sys.FileKind.File && !entry.hidden && !entry.name.starts_with(".") && entry.name != leaf {
+            paths.push(std.text.concat(parent, entry.name))
+        }
+    }
+    paths.sort_by(|a: str, b: str| -> Ordering { a.cmp(b) })
+    paths
+}
+
+/// Index of the first match, or zero for an empty list or a missing match.
+pub fn initial(paths: [str], selected: str) -> u64 {
+    let path: str = resolve(selected)
+    for i in 0..paths.len {
+        if paths[i] == path { return i }
+    }
+    0
+}

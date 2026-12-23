@@ -1,0 +1,26 @@
+#!/bin/sh
+# Test the public commands without changing the logged-in user's settings.
+set -eu
+cd "$(dirname "$0")/../.."
+profile=$(mktemp -d)
+trap 'rm -rf -- "$profile"' EXIT
+export HOME=$profile XDG_RUNTIME_DIR=$profile XDG_DATA_HOME=$profile/data XDG_CONFIG_HOME=$profile/config
+export PATH="$profile/.local/bin:$PATH"
+unset DISPLAY WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS
+dbus-run-session -- sh -eu <<'TEST'
+service="$XDG_DATA_HOME/dbus-1/services/org.gnome.NautilusPreviewer.service"
+mkdir -p "$(dirname "$service")"
+echo '# unrelated' > "$service"
+if scripts/install-local --nautilus --replace-sushi; then exit 1; fi
+grep -qx '# unrelated' "$service"
+test ! -L "$HOME/.local/bin/glimpse"
+rm "$service"
+scripts/install-local --nautilus --replace-sushi
+scripts/install-local --nautilus --replace-sushi
+test -x "$HOME/.local/bin/glimpse"
+grep -q -- '--nautilus' "$service"
+scripts/uninstall-local --nautilus
+test ! -e "$service"
+test ! -L "$HOME/.local/bin/glimpse"
+echo 'User install, repeated install, conflict and removal OK'
+TEST

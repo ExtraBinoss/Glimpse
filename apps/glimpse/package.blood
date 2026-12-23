@@ -1,0 +1,14 @@
+Package {
+    name: "glimpse.app"
+    entry: "glimpse.app.main"
+    caps: [.Env, .Fs, .Stdio]
+    deps: [
+        Dep { name: "glimpse.motion" }
+        Dep { name: "glimpse.gtk", allow_ffi: true }
+        Dep { name: "glimpse.core" }
+        Dep { name: "glimpse.navigation", caps: [.Fs] }
+        Dep { name: "glimpse.manager" }
+        Dep { name: "glimpse.sdk" }
+        Dep { name: "glimpse.viewport" }
+    ]
+}

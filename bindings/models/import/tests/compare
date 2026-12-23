@@ -1,0 +1,28 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+prefix=${ASSIMP_PREFIX:-/usr}
+python3 fixtures.py "$tmp"
+cc -std=c11 -O2 compare.c -lm -o "$tmp/cgltf"
+cc -std=c11 -O2 -DWITH_ASSIMP -I"$prefix/include" compare.c -L"$prefix/lib64" -lassimp -lm -o "$tmp/assimp"
+cd "$tmp"
+export LD_LIBRARY_PATH="$prefix/lib64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+python3 - <<'PY'
+import os
+import statistics
+import subprocess
+import time
+
+times = {'cgltf': [], 'assimp': []}
+print('material.glb', os.stat('material.glb').st_size, 'bytes')
+for i in range(31):
+    for exe in list(times)[::1 if i % 2 else -1]:
+        t = time.perf_counter_ns()
+        subprocess.run(['./' + exe], check=True)
+        if i:
+            times[exe].append((time.perf_counter_ns() - t) / 1e6)
+for exe, samples in times.items():
+    print(exe, 'median %.3f ms, p95 %.3f ms' % (statistics.median(samples), sorted(samples)[28]))
+PY

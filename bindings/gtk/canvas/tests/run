@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/../../../.."
+tmp=$(mktemp -d)
+trap 'sleep .6; rm -rf --one-file-system "$tmp"' EXIT
+export HOME=$tmp XDG_RUNTIME_DIR=$tmp XDG_DATA_HOME=$tmp/data XDG_CONFIG_HOME=$tmp/config XDG_CACHE_HOME=$tmp/cache XDG_STATE_HOME=$tmp/state
+export GLIMPSE_MONITOR=1920x1080@100 GLIMPSE_MPV_SILENT=1 GDK_BACKEND=wayland GSETTINGS_BACKEND=memory
+clang -std=c23 -Wall -Wextra -Werror -Wno-unused-parameter bindings/gtk/canvas/tests/canvas.c \
+    $(pkg-config --cflags --libs gtk4) -lm -o "$tmp/probe"
+experiments/headless env G_DEBUG=fatal-warnings GSK_RENDERER=vulkan "$tmp/probe"

@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+"""Manage only Glimpse's own per-user D-Bus service."""
+import argparse
+import os
+from pathlib import Path
+import shlex
+import subprocess
+
+name = 'org.gnome.NautilusPreviewer'
+directory = Path(os.environ.get('XDG_DATA_HOME') or Path.home() / '.local/share')
+service = directory / 'dbus-1/services' / (name + '.service')
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument('action', choices=['enable', 'disable', 'status'])
+parser.add_argument('--replace-sushi', action='store_true',
+                    help='override the inactive system previewer for this user')
+parser.add_argument('--binary', type=Path,
+                    default=Path(__file__).resolve().parents[2] / 'build/glimpse')
+args = parser.parse_args()
+
+
+def query(method, *values):
+    return subprocess.check_output([
+        'gdbus', 'call', '--session', '--dest', 'org.freedesktop.DBus',
+        '--object-path', '/org/freedesktop/DBus', '--method',
+        'org.freedesktop.DBus.' + method, *values], text=True)
+
+
+if not directory.is_absolute():
+    parser.error('XDG_DATA_HOME must be absolute')
+binary = args.binary.resolve()
+if any(c in str(binary) for c in '\n\r'):
+    parser.error('Invalid path')
+command = shlex.quote(str(binary)).replace('\\', '\\\\')
+content = f'[D-BUS Service]\nName={name}\nExec={command} --nautilus\n# Glimpse\n'
+exists = service.exists() or service.is_symlink()
+ours = exists and not service.is_symlink() and service.is_file() and service.read_text() == content
+active = query('NameHasOwner', name).startswith('(true,')
+available = name in query('ListActivatableNames')
+
+if args.action == 'status':
+    print('User service', service, 'Glimpse' if ours else 'other' if exists else 'not set')
+    print('Bus name in use', active, 'Activatable', available)
+elif args.action == 'enable':
+    if ours:
+        print('Glimpse is already configured.')
+        raise SystemExit(0)
+    if exists:
+        parser.error(f'Existing service left untouched {service}')
+    if active:
+        parser.error('Bus name in use. Close the preview and wait for the service to exit.')
+    if available and not args.replace_sushi:
+        parser.error('Another previewer is installed. Add --replace-sushi to override it for this user.')
+    if not binary.is_file() or not os.access(binary, os.X_OK):
+        parser.error(f'Missing executable {binary}')
+    service.parent.mkdir(parents=True, exist_ok=True)
+    with service.open('x') as stream:
+        stream.write(content)
+    print('Enabled', service)
+else:
+    if not ours:
+        parser.error('No matching Glimpse service for this binary. Nothing changed.')
+    service.unlink()
+    print('Removed', service)
+    if active:
+        print('Close the active preview and quit Files to release the bus name.')

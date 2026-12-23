@@ -1,0 +1,13 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+mkdir -p build
+pkg-config --exists gtk4 epoxy egl
+if ! pkg-config --exists mpv && ! test -f ../toolchain/mpv/lib64/libmpv.so; then
+    echo "Exécuter bindings/mpv/prepare pour installer les dépendances locales." >&2
+    exit 1
+fi
+export BLOOD_DB="$PWD/build/player-db" BLOOD_CC="$PWD/apps/player/cc"
+tmp="build/player.new.$$"
+scripts/blood build --release glimpse.player.main -o "$tmp"
+mv -f -- "$tmp" build/player

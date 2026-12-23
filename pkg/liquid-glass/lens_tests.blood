@@ -1,0 +1,91 @@
+namespace liquid.glass
+
+test "clear corners, red centre and a fixed upper rim" {
+    let buf = Vec.zeroed_u8(80 * 36 * 4)
+    render(mut buf, [], 80, 36, 1)
+    assert buf[3] == 0
+    let i: u64 = (18 * 80 + 40) * 4
+    assert buf[i+2] > buf[i+1]
+    let top: u64 = (1 * 80 + 18) * 4
+    assert buf[top+1] > buf[i+1]
+}
+test "rim refracts a stripe from inside the lens rather than tinting in place" {
+    let under = Vec.zeroed_u8(40 * 40 * 4)
+    let out = Vec.zeroed_u8(40 * 40 * 4)
+    for y in 0u64..40 {
+        for x in 8u64..14 { under[(y * 40 + x) * 4 + 1] = 255 }
+    }
+    render(mut out, under, 40, 40, 0)
+    let p: u64 = (20 * 40 + 3) * 4 + 1
+    assert under[p] == 0 && out[p] > 100
+}
+
+test "bright backdrop preserves text contrast and flat face softens a single impulse" {
+    let source = Vec.zeroed_u8(40 * 40 * 4)
+    let target = Vec.zeroed_u8(40 * 40 * 4)
+    let mid = (20u64*40+20)*4
+    source[mid] = 255
+    render(mut target, source, 40, 40, 0)
+    assert target[mid] > 110 && target[mid] < 165
+    assert target[mid+4] > target[mid+8]
+    for i in 0u64..source.len() { source[i] = 255 }
+    render(mut target, source, 40, 40, 0)
+    assert target[mid] < 118 && target[mid+1] < 118 && target[mid+2] < 118
+}
+
+test "all channels are premultiplied and corners cleared on reuse" {
+    for h in 2u64..42 {
+        let w = h+5
+        let target = Vec.zeroed_u8(w*h*4)
+        for i in 0u64..target.len() { target[i] = 255 }
+        render(mut target, [], w, h, 1)
+        if h >= 10 { assert target[3] == 0 }
+        for p in 0u64..w*h {
+            for c in 0u64..3 { assert target[p*4+c] <= target[p*4+3] }
+        }
+    }
+}
+
+test "invalid lengths and oversize dimensions leave destination untouched" {
+    let target = Vec.zeroed_u8(36)
+    target[0] = 99
+    render(mut target, [], 4097, 36, 0)
+    render(mut target, [], 4, 4, 0)
+    assert target[0] == 99
+}
+
+test "dispersion separates a grey step on the bevel and keeps the face neutral" {
+    let source = Vec.zeroed_u8(40 * 40 * 4)
+    let target = Vec.zeroed_u8(40 * 40 * 4)
+    for y in 0u64..40 {
+        for x in 10u64..40 {
+            for c in 0u64..4 { source[(y*40+x)*4+c] = 255 }
+        }
+    }
+    render(mut target, source, 40, 40, 0)
+    let edge = (20u64*40+1)*4
+    let mid = (20u64*40+20)*4
+    assert target[edge] > target[edge+1]+20 && target[edge+1] > target[edge+2]+20
+    assert target[mid+2] >= target[mid] && target[mid+2]-target[mid] < 4
+}
+
+test "partial backdrop uses the same translucent overlay as no backdrop" {
+    let patch = Vec.zeroed_u8(17 * 7 * 4 - 1)
+    let target = Vec.zeroed_u8(17 * 7 * 4)
+    let overlay = Vec.zeroed_u8(17 * 7 * 4)
+    render(mut target, patch, 17, 7, 0)
+    render(mut overlay, [], 17, 7, 0)
+    for i in 0u64..target.len() { assert target[i] == overlay[i] }
+    let center = (3u64 * 17 + 8) * 4
+    assert target[center + 3] > 0 && target[center + 3] < 255
+}
+
+test "pale glass preserves white paper under dark labels" {
+    let source = Vec.zeroed_u8(40 * 40 * 4)
+    let target = Vec.zeroed_u8(40 * 40 * 4)
+    for i in 0u64..source.len() { source[i] = 255 }
+    render(mut target, source, 40, 40, 2)
+    let mid = (20u64*40+20)*4
+    assert target[mid] > 225 && target[mid+1] > 225 && target[mid+2] > 225
+    assert target[mid+3] == 255
+}

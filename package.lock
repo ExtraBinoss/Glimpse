@@ -1,0 +1,12 @@
+Lock {
+  deps: [
+    LockedDep {
+      name: "motion"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      commit: "b68f70edb1051339e224bea1d168fd8db9de4cc1"
+      hash: "blake3:603558f7671ee00a275fd1f10ad9c48f8f98c2174e3533a33d744355d6ed4998"
+      path: "pkg/motion"
+    }
+  ]
+}

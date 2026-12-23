@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/../.."
+profile=$(mktemp -d)
+trap 'sleep .6; rm -rf --one-file-system "$profile"' EXIT
+export HOME=$profile XDG_RUNTIME_DIR=$profile XDG_DATA_HOME=$profile/data XDG_CONFIG_HOME=$profile/config XDG_CACHE_HOME=$profile/cache
+export GDK_BACKEND=wayland GTK_A11Y=none GIO_USE_VFS=local GSETTINGS_BACKEND=memory
+experiments/headless python3 tests/desktop/renderers.py

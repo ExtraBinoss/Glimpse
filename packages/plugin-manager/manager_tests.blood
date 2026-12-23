@@ -1,0 +1,129 @@
+namespace glimpse.manager
+
+priv fn file(name: str, mime: str, signature: str) -> glimpse.core.File {
+    glimpse.core.File { uri: "memory://sample", name: name.clone(), mime: mime.clone(), signature: signature.clone() }
+}
+
+priv fn fake(id: str) -> glimpse.sdk.Plugin {
+    glimpse.sdk.Plugin {
+        id: id.clone(), surface: "text", signatures: ["sample"],
+        mimes: [], extensions: [], max_bytes: 64,
+    }
+}
+
+test "equal candidates have a stable winner unless a preference applies" {
+    let f = file("", "", "sample")
+    let a = fake("a")
+    let b = fake("b")
+    let candidates: Vec<glimpse.sdk.Plugin> = [b.clone(), a.clone()]
+    let reverse: Vec<glimpse.sdk.Plugin> = [a, b]
+    assert select(f, "", candidates) is .Some(p) && p.id == "a"
+    assert select(f, "missing", reverse) is .Some(p) && p.id == "a"
+    assert select(f, "b", reverse) is .Some(p) && p.id == "b"
+}
+
+test "preference then signature then MIME then extension" {
+    let f = file("notes.txt", "text/plain", "png")
+    assert open(f, "text", 1).id == "text"
+    assert open(f, "", 2).id == "image"
+    assert open(file("notes.jpg", "text/markdown", "unknown"), "", 3).id == "text"
+    assert open(file("notes.JPEG", "", "unknown"), "", 4).id == "image"
+    assert open(file("notes", "", "text"), "", 5).id == "text"
+    let fallback = open(file("notes", "", "unknown"), "image", 6)
+    assert fallback.state == .Failed
+    assert fallback.id == ""
+    assert !fallback.event(6, .Decoded)
+}
+
+test "request identity and readiness guard rendering and commands" {
+    let s = open(file("sample", "", "jpeg"), "", 123)
+    assert s.source is .Some(r) && r.uri == "memory://sample" && r.limit == 33554432
+    assert s.render() == ""
+    assert !s.supports(.Zoom)
+    assert !s.event(122, .Decoded)
+    assert s.state == .Loading
+    assert s.event(123, .Decoded)
+    assert s.state == .Ready
+    assert s.source is .None
+    assert s.render() == "image"
+    assert s.supports(.Zoom)
+    assert !s.supports(.Edit)
+    assert !s.supports(.Export)
+    assert !s.event(123, .DecodeFailed)
+    s.close()
+    assert s.state == .Closed
+    assert s.render() == ""
+}
+
+test "decoding failure remains terminal until close" {
+    let s = open(file("broken.png", "", "unknown"), "", 3)
+    assert s.event(3, .DecodeFailed)
+    assert s.state == .Failed
+    assert !s.event(3, .Decoded)
+    assert s.render() == ""
+    s.close()
+    assert s.state == .Closed
+}
+
+test "cancellation and close while loading reject late delivery" {
+    let f = file("README", "", "text")
+    let s = open(f, "", 4)
+    s.cancel()
+    assert s.state == .Cancelled
+    assert !s.event(4, .Decoded)
+    s.close()
+    let fresh = open(f, "", 5)
+    fresh.close()
+    fresh.close()
+    assert fresh.state == .Closed
+    assert fresh.source is .None
+    assert fresh.plugin is .None
+    assert !fresh.event(5, .Decoded)
+    assert !fresh.event(5, .DecodeFailed)
+}
+
+test "media and model signatures select their own surfaces over conflicting metadata" {
+    let ids: Vec<str> = ["video", "audio", "model3d"]
+    for id in ids {
+        let s = open(file("notes.png", "text/plain", id), "", 8)
+        assert s.id == id
+        assert s.event(8, .Decoded)
+        assert s.render() == id
+        assert s.supports(.Zoom) == (id == "model3d")
+        s.close()
+        assert s.render() == ""
+    }
+}
+
+test "media and model MIME types work without extensions" {
+    let videos: Vec<str> = ["video/mp4", "video/webm", "video/x-matroska", "video/quicktime", "video/x-msvideo"]
+    let sounds: Vec<str> = ["audio/flac", "audio/x-wav", "audio/mpeg", "audio/ogg", "audio/mp4", "audio/opus", "audio/aac"]
+    let models: Vec<str> = ["model/gltf-binary", "model/gltf+json", "model/obj", "model/stl"]
+    for m in videos { assert open(file("clip", m, "unknown"), "", 1).id == "video" }
+    for m in sounds { assert open(file("song", m, "unknown"), "", 2).id == "audio" }
+    for m in models { assert open(file("scene", m, "unknown"), "", 3).id == "model3d" }
+    assert open(file("song.mp4", "audio/mp4", "unknown"), "", 4).id == "audio"
+    assert open(file("song.ogg", "video/ogg", "unknown"), "", 5).id == "video"
+}
+
+test "media and model extensions are case insensitive" {
+    let videos: Vec<str> = ["x.MP4", "x.webm", "x.mkv", "x.mov", "x.avi"]
+    let sounds: Vec<str> = ["x.FLAC", "x.wav", "x.mp3", "x.ogg", "x.m4a", "x.opus", "x.aac"]
+    let models: Vec<str> = ["x.GLB", "x.glTF", "x.obj", "x.stl"]
+    for n in videos { assert open(file(n, "", "unknown"), "", 1).id == "video" }
+    for n in sounds { assert open(file(n, "", "unknown"), "", 2).id == "audio" }
+    for n in models { assert open(file(n, "", "unknown"), "", 3).id == "model3d" }
+    assert open(file("x.mp4.tmp", "", "unknown"), "", 4).id == ""
+}
+
+test "direct routing agrees with each declared signature" {
+    let builtin: Vec<glimpse.sdk.Plugin> = [
+        glimpse.image.plugin(), glimpse.text.plugin(), glimpse.video.plugin(),
+        glimpse.audio.plugin(), glimpse.model3d.plugin(),
+    ]
+    for p in builtin {
+        for sig in p.signatures {
+            assert open(file("conflict.txt", "text/plain", sig), "", 7).id == p.id
+        }
+    }
+}

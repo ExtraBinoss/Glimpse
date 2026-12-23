@@ -1,0 +1,7 @@
+#!/bin/sh
+# Use an isolated compositor and D-Bus session, with no X11 fallback.
+set -eu
+unset DISPLAY WAYLAND_SOCKET WAYLAND_DISPLAY
+export WAYLAND_DISPLAY="glimpse-test-$$" GTK_A11Y=none GIO_USE_VFS=local
+exec dbus-run-session -- mutter --headless --no-x11 --virtual-monitor "${GLIMPSE_MONITOR:-1280x720}" \
+    --wayland-display "$WAYLAND_DISPLAY" -- "$@"

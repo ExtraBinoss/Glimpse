@@ -1,0 +1,25 @@
+namespace window_bench
+
+priv fn draw(_s: u64, mut v: ui.View<u64>) {
+    let bg = v.style(ui.Style {
+        bg: .Some(ui.Color.srgb(23, 33, 43, 1.0))
+        pad: ui.Insets.all(24.0)
+    })
+    let label = v.style(ui.Style {
+        color: .Some(ui.Color.srgb(255, 255, 255, 1.0))
+        font: ui.Font.sized(16.0, ui.FACE_REGULAR)
+    })
+    v.col("body", ui.Box { h: .Fill, style: bg }) { mut v =>
+        v.text("label", "Glimpse · été", label)
+    }
+}
+
+priv fn on(mut _s: u64, move _msg: u64, move cmds: ui.Cmds<u64>) -> ui.Cmds<u64> {
+    move cmds
+}
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost } {
+        ui.run("Glimpse · été", 960.0, 680.0, 0u64, draw, on)
+    }
+}

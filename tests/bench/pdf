@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+"""Benchmark Glimpse's PDF loader and serial page rasterizer without a window.
+
+Usage: tests/bench/pdf [--runs 10]
+Requires Python 3, Pycairo, Noto Sans, Clang, pkg-config, GTK4, JSON-GLib,
+FreeType and the Poppler GLib runtime. All generated files are temporary.
+"""
+import argparse
+import hashlib
+import math
+import os
+from pathlib import Path
+import shlex
+import statistics
+import subprocess
+import tempfile
+
+import cairo
+
+ROOT = Path(__file__).resolve().parents[2]
+PAGES = (2, 17, 50, 100, 73, 4, 91, 36, 99, 1)
+REVISITS = (99, 36, 99, 1)
+
+
+def report(path):
+    pdf = cairo.PDFSurface(str(path), 595, 842)
+    pdf.set_metadata(cairo.PDF_METADATA_CREATE_DATE, "2026-01-01T00:00:00Z")
+    pdf.set_metadata(cairo.PDF_METADATA_TITLE, "River stations — annual observations")
+    cr = cairo.Context(pdf)
+
+    def label(x, y, text, size=9, bold=False):
+        cr.select_font_face("Noto Sans", cairo.FONT_SLANT_NORMAL,
+                            cairo.FONT_WEIGHT_BOLD if bold else cairo.FONT_WEIGHT_NORMAL)
+        cr.set_font_size(size)
+        cr.set_source_rgb(.08, .15, .24)
+        cr.move_to(x, y)
+        cr.show_text(text)
+
+    for page in range(1, 101):
+        cr.set_source_rgb(1, 1, 1)
+        cr.paint()
+        cr.set_source_rgb(0, 0, 0)
+        for bit in range(7):
+            if page & (1 << bit):
+                cr.rectangle(40 + bit * 10, 20, 8, 8)
+        cr.fill()
+        label(40, 62, f"River station {page:03d}", 21, True)
+        label(40, 85, "Daily water levels and flow rates • 2025 annual survey", 12)
+        label(40, 106, "The curves compare this station’s daily readings with the regional baseline.")
+        label(40, 120, "The table below summarizes measurements for each two-week period.")
+        cr.set_line_width(.5)
+        for y in range(145, 300, 30):
+            cr.set_source_rgb(.75, .80, .87)
+            cr.move_to(40, y)
+            cr.line_to(555, y)
+            cr.stroke()
+        for series, rgb in enumerate(((.04, .34, .68), (.01, .58, .48))):
+            cr.set_source_rgb(*rgb)
+            cr.set_line_width(1.5)
+            for day in range(365):
+                y = 220 + 38 * math.sin(day / 42 + page) + 22 * math.cos(day / 14 + series)
+                y += 6 * math.sin(day + series * page)
+                cr.line_to(40 + 515 * day / 364, y)
+            cr.stroke()
+        columns = (46, 151, 261, 375, 468)
+        headings = ("Period", "Mean (m)", "Peak (m)", "Flow (m³/s)", "Samples")
+        for x, name in zip(columns, headings):
+            label(x, 330, name, 10, True)
+        for row in range(26):
+            y = 351 + row * 16
+            if row % 2 == 0:
+                cr.set_source_rgb(.92, .95, .98)
+                cr.rectangle(40, y - 11, 515, 16)
+                cr.fill()
+            level = 4 + math.sin(page + row / 4)
+            values = (f"{row+1:02d}", f"{level:.2f}", f"{level+1.3:.2f}",
+                      f"{level*12.7:.1f}", str(330 + (row + page) % 7))
+            for x, value in zip(columns, values):
+                label(x, y, value)
+        label(40, 801, "Synthetic observations for performance testing")
+        label(480, 801, f"Page {page} / 100", 9, True)
+        cr.show_page()
+    pdf.finish()
+
+
+def compile_probe(tmp, env):
+    def build(target, sources, packages):
+        flags = subprocess.check_output(["pkg-config", "--cflags", "--libs", *packages],
+                                        text=True, env=env)
+        subprocess.run([env.get("CC", "clang"), "-std=c23", "-O2", "-Wall", "-Wextra",
+                        "-Werror", *sources, *shlex.split(flags), "-ldl", "-lm",
+                        "-o", tmp / target], cwd=ROOT, env=env, check=True)
+
+    (tmp / "engines").mkdir()
+    build("engines/formats.so", ["-shared", "-fPIC", "bindings/formats/formats.c"],
+          ["gtk4", "json-glib-1.0", "freetype2"])
+    build("probe", ["bindings/gtk/loader/loader.c", "tests/bench/pdf.c"], ["gtk4"])
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--runs", type=int, default=10)
+    args = parser.parse_args()
+    if args.runs < 1:
+        parser.error("--runs must be positive")
+    with tempfile.TemporaryDirectory(prefix="glimpse-pdf-") as directory:
+        tmp = Path(directory)
+        env = dict(os.environ, HOME=directory, XDG_CACHE_HOME=directory + "/cache",
+                   XDG_CONFIG_HOME=directory + "/config", XDG_DATA_HOME=directory + "/data",
+                   TMPDIR=directory, GLIMPSE_MPV_SILENT="1", GIO_USE_VFS="local",
+                   G_DEBUG="fatal-warnings", CCACHE_DISABLE="1")
+        os.environ.update(env)
+        compile_probe(tmp, env)
+        path = tmp / "stations.pdf"
+        report(path)
+        print(f"PDF 100 pages, 595x842 pt, {path.stat().st_size} bytes, "
+              f"SHA256 {hashlib.sha256(path.read_bytes()).hexdigest()}")
+        print(f"Pycairo {cairo.version}, Cairo {cairo.cairo_version_string()}, 1190x1684 px")
+        print("Fresh processes, warm file cache. Times in ms, excluding pixel checks.")
+        print("run open+page1", *(f"page{n}" for n in PAGES), *(f"revisit{n}" for n in REVISITS), flush=True)
+        results = []
+        for i in range(args.runs + 1):
+            raw = subprocess.check_output([tmp / "probe", path, *map(str, PAGES + REVISITS)],
+                                          cwd=tmp, env=env, timeout=60, text=True)
+            row = [int(n) / 1000 for n in raw.split()]
+            if len(row) != 1 + len(PAGES + REVISITS):
+                raise RuntimeError(f"Unexpected probe output: {raw!r}")
+            print(i or "warmup", *(f"{v:.3f}" for v in row), flush=True)
+            if i:
+                results.append(row)
+        for name, values in (
+            ("open+page1", [row[0] for row in results]),
+            ("jumps", [v for row in results for v in row[1:1+len(PAGES)]]),
+            ("revisits", [v for row in results for v in row[1+len(PAGES):]]),
+            ("page100", [row[1 + PAGES.index(100)] for row in results]),
+        ):
+            print(f"{name} n={len(values)} median={statistics.median(values):.3f} "
+                  f"max={max(values):.3f} ms")
+
+
+if __name__ == "__main__":
+    main()

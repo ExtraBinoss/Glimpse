@@ -1,0 +1,36 @@
+namespace gallery
+
+// Sweep a circular tube along a trefoil knot. Store position and normal
+// together so the GLB renderer can read both from one vertex buffer.
+priv fn trefoil() needs { std.sys.Stdio } fails { std.sys.IoError } {
+    let tau = 6.283185307179586
+    let row = Vec.zeroed_u8(256 * 24)
+    for i in 0u64..480 {
+        let a = tau * i.to_f64() / 480.0
+        let x = std.f64.sin(a) + 2.0 * std.f64.sin(2.0*a)
+        let y = std.f64.cos(a) - 2.0 * std.f64.cos(2.0*a)
+        let z = -std.f64.sin(3.0*a)
+
+        let dx = std.f64.cos(a) + 4.0 * std.f64.cos(2.0*a)
+        let dy = -std.f64.sin(a) + 4.0 * std.f64.sin(2.0*a)
+        let dz = -3.0 * std.f64.cos(3.0*a)
+        let flat = std.f64.sqrt(dx*dx + dy*dy)
+        let length = std.f64.sqrt(flat*flat + dz*dz)
+        for j in 0u64..256 {
+            let b = tau * j.to_f64() / 256.0
+            let u = std.f64.cos(b) / flat
+            let v = std.f64.sin(b) / length
+            let nx = dy*u + dz*dx*v/flat
+            let ny = -dx*u + dz*dy*v/flat
+            let nz = -flat*v
+            let p = j * 24
+            row.put_u32_le(p, (x + 0.59*nx).to_f32().to_bits())
+            row.put_u32_le(p+4, (y + 0.59*ny).to_f32().to_bits())
+            row.put_u32_le(p+8, (z + 0.59*nz).to_f32().to_bits())
+            row.put_u32_le(p+12, nx.to_f32().to_bits())
+            row.put_u32_le(p+16, ny.to_f32().to_bits())
+            row.put_u32_le(p+20, nz.to_f32().to_bits())
+        }
+        std.sys.Stdio.write_out(row)?
+    }
+}

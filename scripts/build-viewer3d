@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+mkdir -p build
+pkg-config --atleast-version=4.12 gtk4
+pkg-config --exists epoxy
+export BLOOD_DB="$PWD/build/viewer3d-db" BLOOD_CC="$PWD/scripts/gtk-cc"
+output="build/viewer3d.new.$$"
+scripts/blood build --release glimpse.viewer3d.main -o "$output"
+mv -f -- "$output" build/viewer3d

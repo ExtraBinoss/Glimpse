@@ -1,0 +1,63 @@
+#!/bin/sh
+# Exercise the release player with no desktop-session access and no sound.
+set -eu
+cd "$(dirname "$0")/../.."
+profile=$(mktemp -d)
+trap 'sleep .6; rm -r --one-file-system -- "$profile"' EXIT
+export HOME=$profile XDG_RUNTIME_DIR=$profile XDG_DATA_HOME=$profile/data XDG_CONFIG_HOME=$profile/config XDG_CACHE_HOME=$profile/cache
+export GDK_BACKEND=wayland GSETTINGS_BACKEND=memory PYTHONDONTWRITEBYTECODE=1
+export GLIMPSE_MPV_SILENT=1 GLIMPSE_MPV_TRACE=1 PYTHONPATH="$PWD/tests/desktop"
+ffmpeg -v error -f lavfi -i testsrc2=size=480x270:rate=24 -an -t 12 -c:v ffv1 -threads 2 "$profile/été 1.mkv"
+ffmpeg -v error -f lavfi -i anullsrc -t 12 "$profile/silence.wav"
+cat > "$profile/test.py" <<'PY'
+from gi.repository import Gio
+from keyboard import Keyboard
+from pathlib import Path
+from subprocess import Popen
+from time import sleep, monotonic
+
+keys = Keyboard(Gio.bus_get_sync(Gio.BusType.SESSION))
+home = Path.home()
+log = home / "player.log"
+
+def expect(text, count=1):
+    limit = monotonic() + 6
+    while log.read_text().count(text) < count:
+        if app.poll() is not None or monotonic() > limit:
+            raise RuntimeError(f"Missing {text} ({count})\n{log.read_text()[-2000:]}")
+        sleep(.05)
+
+with log.open("w") as stream, Popen(["build/player", "--", home/"été 1.mkv",
+                                    (home/"silence.wav").as_uri()], stderr=stream) as app:
+    try:
+        expect("mpv: loaded")
+        expect("mpv: frame")
+        sleep(1.3)
+        keys.focus()
+        keys.press(0xffe1)
+        sleep(.2)
+        keys.press(32)
+        expect("mpv: pause=1")
+        keys.press(32)
+        expect("mpv: pause=0", 2)
+        keys.press(0xff56)  # Page Down
+        expect("mpv: loaded", 2)
+        expect("mpv: stopped")
+        keys.press(0xff55)  # Page Up
+        expect("mpv: loaded", 3)
+        keys.press(0xffc8)  # F11
+        sleep(.4)
+        keys.press(0xff1b)  # Escape leaves fullscreen
+        sleep(.4)
+        assert app.poll() is None
+        keys.press(ord("q"))
+        assert app.wait(5) == 0
+        expect("mpv: stopped", 3)
+        assert "CRITICAL" not in log.read_text()
+        print("player OK · video → pause → play → audio → video → fullscreen → quit")
+    finally:
+        keys.send("Stop")
+        if app.poll() is None:
+            app.terminate()
+PY
+experiments/headless timeout 35 python3 "$profile/test.py"

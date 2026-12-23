@@ -1,0 +1,54 @@
+namespace glimpse.navigation;
+
+test "explicit selection keeps input order, duplicates and literal path characters" {
+    provide { std.sys.MemFs } {
+        let args: [str; 4] = ["z%20", "file://LOCALHOST/tmp/%C3%A9%20+%23?x#f", "sftp://server/x", "z%20"]
+        let paths = selection(args)
+        assert paths.len() == 4
+        assert paths[0] == "z%20" && paths[1] == "/tmp/é +#"
+        assert paths[2] == args[2] && paths[3] == args[3]
+        assert initial(paths.view_of(), args[1]) == 1
+        assert initial(paths.view_of(), args[3]) == 0
+    }
+}
+
+test "local missing selection survives alongside sorted visible regular files" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.write("/z", std.bytes.of_str(""))?
+        std.sys.Fs.write("/.hidden", std.bytes.of_str(""))?
+        std.sys.Fs.write("/A", std.bytes.of_str(""))?
+        std.sys.Fs.create_dir_mode("/sub", 448u32)?
+        let paths = selection(["file:///b%20c"])
+        assert paths.len() == 3
+        assert paths[0] == "/A" && paths[1] == "/b c" && paths[2] == "/z"
+        assert initial(paths.view_of(), "file:///b%20c") == 1
+        let hidden = selection(["/.hidden"])
+        assert hidden.len() == 3 && hidden[0] == "/.hidden"
+        let existing = selection(["/z"])
+        assert existing.len() == 2 && existing[1] == "/z"
+    }
+}
+
+test "unavailable parent, remote authorities and malformed URIs stay navigable" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.write("/visible", std.bytes.of_str(""))?
+        let cases: [str; 5] = ["/gone/file", "file://server/path", "file:///%FF", "file:///%00", "https://example.org/a"]
+        for arg in cases {
+            let paths = selection([arg.clone()])
+            assert paths.len() == 1 && paths[0] == arg
+        }
+        let empty: Vec<str> = Vec.new()
+        assert selection(empty.view_of()).len() == 0
+        assert initial(empty.view_of(), "missing") == 0
+    }
+}
+
+test "large directory keeps the requested path even outside the limit" {
+    provide { std.sys.MemFs } {
+        for i in 0u64..1030u64 {
+            std.sys.Fs.write("/a$i", std.bytes.of_str(""))?
+        }
+        let paths = selection(["/z"])
+        assert paths.len() == 1024 && paths[1023] == "/z"
+    }
+}

@@ -1,0 +1,59 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/../.."
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+export HOME="$work" XDG_CONFIG_HOME="$work/config" XDG_CACHE_HOME="$work/cache"
+export XDG_RUNTIME_DIR="$work" XDG_DATA_HOME="$work/data"
+unset DISPLAY WAYLAND_SOCKET WAYLAND_DISPLAY DBUS_SESSION_BUS_ADDRESS
+dir="$XDG_CONFIG_HOME/glimpse/extensions/local.bytes"
+mkdir -p "$dir"
+flags="-std=c23 -Wall -Wextra -Werror -O2"
+clang $flags -Ibindings/extensions tests/extensions/check.c bindings/extensions/host.c \
+    $(pkg-config --cflags --libs gio-2.0 libseccomp) -o "$work/check"
+(
+    cd examples/extensions
+    BLOOD_DB="$work/db" ../../scripts/blood test --release
+)
+GLIMPSE_EXTENSION_DB="$work/db" examples/extensions/build "$dir/preview"
+cp examples/extensions/bytes/manifest.ini "$dir/"
+printf '\000\001\376\377' > "$work/data"
+check() {
+    echo "$1"
+    "$work/check" "$work/data" application/octet-stream "$2"
+}
+check 'example' '00 01 fe ff'
+check 'namespace isolation unavailable' blocked
+truncate -s 1000000 "$work/data"
+check 'bounded input' '65536 octets'
+"$work/check" "$work/data" text/plain fallback
+for field in Protocol=2 Manifest=2 Enabled=false Permissions=network Actions=edit Id=other
+do
+    sed "s/^\(${field%=*}\)=.*/$field/" examples/extensions/bytes/manifest.ini > "$dir/manifest.ini"
+    check "$field" fallback
+done
+cp examples/extensions/bytes/manifest.ini "$dir/"
+chmod o+w "$dir/preview"
+check 'writable binary' fallback
+chmod o-w "$dir/preview"
+touch "$work/secret"
+compile() {
+    clang $flags -DSECRET_PATH="\"$work/secret\"" "$@" tests/extensions/probe.c -o "$dir/preview"
+}
+compile -DINCOMPATIBLE
+check 'negotiation failure' fallback
+compile
+printf P > "$work/data"
+check 'private file, passwd, network, local sockets, write, fork' 'isolation verified'
+printf H > "$work/data"
+check 'deadline' timeout
+check 'cancellation' cancel
+for code in X:crash B:malformed U:utf8 C:control N:nul L:oversize F:exit
+do
+    printf '%s' "${code%:*}" > "$work/data"
+    check "${code#*:}" fallback
+done
+printf P > "$work/data"
+check 'worker recovered' 'isolation verified'
+mv "$dir" "$work/uninstalled"
+check 'uninstall' fallback

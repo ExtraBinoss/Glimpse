@@ -1,0 +1,15 @@
+namespace glimpse.audio
+
+pub fn plugin() -> glimpse.sdk.Plugin {
+    glimpse.sdk.Plugin {
+        id: "audio", surface: "audio", signatures: ["audio"],
+        mimes: [
+            "audio/flac", "audio/x-flac", "audio/wav", "audio/x-wav", "audio/wave", "audio/vnd.wave",
+            "audio/mpeg", "audio/mp3", "audio/x-mp3", "audio/ogg", "application/ogg", "audio/vorbis",
+            "audio/mp4", "audio/m4a", "audio/x-m4a", "audio/opus", "audio/x-opus+ogg",
+            "audio/aac", "audio/x-aac", "audio/webm", "audio/x-matroska",
+        ],
+        extensions: [".flac", ".wav", ".mp3", ".ogg", ".oga", ".m4a", ".opus", ".aac"],
+        max_bytes: 64 * 1024 * 1024,
+    }
+}

@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+# Blood sanitises CPATH. Ask the local Fedora development packages for their headers.
+# ccache can return old C23 #embed payloads even when Clang reports the new dependencies.
+export CCACHE_DISABLE=1
+exec clang $(pkg-config --cflags gtk4 json-glib-1.0) ${GLIMPSE_STANDALONE:+-DGLIMPSE_STANDALONE} "$@"

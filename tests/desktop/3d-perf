@@ -1,0 +1,185 @@
+#!/usr/bin/env python3
+"""Compare main-window GSK backends using actual Wayland presentation timestamps."""
+from hashlib import sha256
+from math import ceil, cos, sin, tau
+import argparse
+import os
+from pathlib import Path
+import re
+import shutil
+from statistics import median
+import subprocess
+import sys
+import tempfile
+import time
+
+from gi.repository import Gio, GLib
+from keyboard import Keyboard
+
+
+def mesh(path):
+    # Closed, corrugated torus, 57,600 positions and 115,200 triangles.
+    n = 240
+    with path.open("w") as f:
+        for row in range(n):
+            u = row * tau / n
+            for col in range(n):
+                v = col * tau / n
+                r = 0.34 + 0.07 * sin(18*u + 5*v)
+                d = 1 + r*cos(v)
+                print(f"v {d*cos(u):.6f} {d*sin(u):.6f} {r*sin(v):.6f}", file=f)
+        for row in range(n):
+            a, c = row*n + 1, ((row+1) % n)*n + 1
+            for col in range(n):
+                j = (col+1) % n
+                print(f"f {a+col} {c+col} {c+j}", file=f)
+                print(f"f {a+col} {c+j} {a+j}", file=f)
+
+
+def isolate(options):
+    os.chdir(Path(__file__).resolve().parents[2])
+    build = Path(os.environ.get("GLIMPSE_BUILD", "build"))
+    with tempfile.TemporaryDirectory(dir="/tmp") as name:
+        root = Path(name)
+        (root / "engines").mkdir()
+        for file in ("glimpse", "engines/viewer3d.so"):
+            shutil.copy2(build / file, root / file)
+            print(file, sha256((root / file).read_bytes()).hexdigest(), flush=True)
+        mesh(root / "model.obj")
+        env = dict(os.environ, HOME=name, XDG_RUNTIME_DIR=name,
+                   XDG_DATA_HOME=name+"/data", XDG_CONFIG_HOME=name+"/config",
+                   XDG_CACHE_HOME=name+"/cache", XDG_STATE_HOME=name+"/state",
+                   GDK_BACKEND="wayland", GSETTINGS_BACKEND="memory", NO_AT_BRIDGE="1",
+                   GTK_A11Y="none", GIO_USE_VFS="local")
+        for key in ("DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DBUS_SESSION_BUS_ADDRESS"):
+            env.pop(key, None)
+        try:
+            env["WAYLAND_DISPLAY"] = f"glimpse-test-{os.getpid()}"
+            print("virtual monitor", options.monitor, flush=True)
+            subprocess.run(["dbus-run-session", "--", "mutter", "--headless", "--no-x11",
+                            "--virtual-monitor", options.monitor, "--wayland-display",
+                            env["WAYLAND_DISPLAY"], "--", sys.executable, __file__,
+                            "--private", *sys.argv[1:]], env=env, check=True)
+        finally:
+            time.sleep(.6)  # let the private document portal unmount
+
+
+feedback = re.compile(r"wp_presentation_feedback#\d+\.presented\(0, (\d+), (\d+),")
+
+
+def points(trace):
+    # Exclude frames of the loading indicator, before the GL scene is drawn.
+    return [int(s) + int(ns)*1e-9 for s, ns in feedback.findall(trace.partition("viewer rendered")[2])]
+
+
+def counters(pid):
+    # Process CPU seconds + DRM render engine seconds. Duped DRM fds share a client ID.
+    process = Path("/proc") / str(pid)
+    fields = (process / "stat").read_text().rsplit(")", 1)[1].split()
+    cpu = (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
+    clients = {}
+    for fd in (process / "fdinfo").iterdir():
+        try:
+            info = fd.read_text()
+        except FileNotFoundError:
+            continue
+        client = re.search(r"drm-client-id:\s*(\d+)", info)
+        engine = re.search(r"drm-engine-render:\s*(\d+) ns", info)
+        if client and engine:
+            clients[client[1]] = int(engine[1])
+    return cpu, sum(clients.values()) * 1e-9 if clients else float("nan")
+
+
+def orbit(keys, pid, monitor):
+    def move(x, y):
+        keys.send("NotifyPointerMotionRelative", GLib.Variant("(dd)", (x, y)))
+
+    # Move to the virtual display origin, then to its center.
+    width, height = map(int, monitor.split("@")[0].split("x"))
+    move(-width, -height)
+    time.sleep(.05)
+    move(width / 2, height / 2)
+    time.sleep(.15)
+    keys.send("NotifyPointerButton", GLib.Variant("(ib)", (272, True)))
+    cpu, gpu = counters(pid)
+    origin = time.monotonic()
+    x = y = 0
+    try:
+        for i in range(1, 241):
+            t = i*tau/120
+            u, v = 110*sin(t), 40*sin(2*t)
+            time.sleep(max(0, origin + i/120 - time.monotonic()))
+            move(u-x, v-y)
+            x, y = u, v
+        end = time.monotonic()
+        cpu2, gpu2 = counters(pid)
+        scale = 100 / (end - origin)
+        return origin + .1, end, (cpu2 - cpu)*scale, (gpu2 - gpu)*scale
+    finally:
+        keys.send("NotifyPointerButton", GLib.Variant("(ib)", (272, False)))
+
+
+def sample(keys, renderer, monitor):
+    root = Path.home()
+    log = root / "trace"
+    env = dict(os.environ, WAYLAND_DEBUG="client", GSK_RENDERER=renderer, GLIMPSE_TRACE="1")
+    with log.open("w") as stream:
+        start = time.monotonic()
+        with subprocess.Popen([root/"glimpse", root/"model.obj"], stderr=stream, env=env) as app:
+            try:
+                while not points(log.read_text(errors="replace")):
+                    if app.poll() is not None or time.monotonic() - start > 15:
+                        raise RuntimeError(log.read_text(errors="replace")[-2000:])
+                    time.sleep(.025)
+                time.sleep(.3)
+                begin, end, cpu, gpu = orbit(keys, app.pid, monitor)
+                time.sleep(.3)
+            finally:
+                app.terminate()
+    trace = log.read_text(errors="replace")
+    if ".clock_id(1)" not in trace or "viewer error" in trace or "Failed to realize renderer" in trace:
+        raise RuntimeError("Renderer or presentation clock unavailable")
+    if not all(f", 272, {state})" in trace for state in (1, 0)) or trace.count(".motion(") < 100:
+        raise RuntimeError("Virtual drag did not reach Glimpse")
+    stamps = points(trace)
+    frames = [s for s in stamps if begin <= s < end]
+    intervals = sorted((b-a)*1000 for a, b in zip(frames, frames[1:]))
+    if not intervals or stamps[0] < start:
+        raise RuntimeError("No matching presentation feedback")
+    period = int(re.search(r"\.presented\(0, \d+, \d+, (\d+),", trace)[1])
+    hz = 1e9/period if period else float("nan")
+    return ((stamps[0]-start)*1000, len(frames)/(end-begin),
+            intervals[ceil(len(intervals)*.95)-1], cpu, gpu, hz)
+
+
+def run(options):
+    keys = Keyboard(Gio.bus_get_sync(Gio.BusType.SESSION))
+    names = options.backends
+    rows = {name: [] for name in names}
+    print("backend round open_ms fps p95_ms cpu_pct_one_core drm_render_pct hz", flush=True)
+    try:
+        for turn in range(options.runs+1):
+            offset = turn % len(names)
+            for name in names[offset:] + names[:offset]:
+                result = sample(keys, name, options.monitor)
+                print(name, turn or "warmup", *(round(x, 2) for x in result), flush=True)
+                if turn:
+                    rows[name].append(result)
+    finally:
+        keys.send("Stop")
+    for name in names:
+        print(name, "median", *(round(median(col), 2) for col in zip(*rows[name])), flush=True)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--private", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--monitor", default="1920x1080@100")
+    parser.add_argument("--runs", type=int, default=3)
+    parser.add_argument("--backends", nargs="+", choices=["cairo", "gl", "vulkan"],
+                        default=["cairo", "gl", "vulkan"])
+    options = parser.parse_args()
+    if options.private:
+        run(options)
+    else:
+        isolate(options)

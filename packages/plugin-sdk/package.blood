@@ -1,0 +1,8 @@
+Package {
+    name: "glimpse.sdk"
+    src: "."
+    caps: []
+    deps: [
+        Dep { name: "glimpse.core" }
+    ]
+}

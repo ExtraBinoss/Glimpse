@@ -1,0 +1,135 @@
+window.glimpse {
+  background: #090909;
+  color: #fff3ec;
+  font-family: "Adwaita Sans", sans-serif;
+}
+
+.glimpse headerbar {
+  background: transparent;
+  color: #fff3ec;
+  min-height: 48px;
+  padding: 0 14px;
+  border: none;
+  box-shadow: none;
+}
+
+.glimpse .brand-pill, .glimpse .file-pill, .glimpse .zoom {
+  border-radius: 999px;
+  text-shadow: 0 1px 2px rgba(0,0,0,0.5);
+}
+
+.glimpse .brand-pill { padding: 4px; }
+.glimpse .glass-tools { padding: 4px 5px; }
+.glimpse .file-pill { padding: 5px 20px; }
+.glimpse .metadata { text-shadow: 0 1px 2px #090909; }
+.glimpse .open, .glimpse .primary { text-shadow: 0 1px 2px #610811; }
+
+.glimpse .filename { color: #fffaf9; font-size: 14px; font-weight: 650; }
+.glimpse .heading { font-size: 1.5em; font-weight: 700; }
+.glimpse .metadata { color: #dfd8d6; }
+.glimpse headerbar .metadata { font-size: 12px; }
+.glimpse .file-icon, .glimpse spinner { color: #ff4258; }
+.glimpse spinner { min-width: 32px; min-height: 32px; }
+
+.glimpse button.open, .glimpse button.primary {
+  font-family: "Adwaita Sans", sans-serif;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.glimpse .zoom { padding: 4px; }
+.glimpse .zoom separator { background: rgba(255,243,236,0.21); }
+
+.glimpse .scale-value {
+  min-width: 62px;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.glimpse textview, .glimpse textview text {
+  background: #090909;
+  color: #fff3ec;
+  font-size: 11pt;
+}
+
+.glimpse textview border { background: #090909; }
+.glimpse textview, .glimpse textview text, .glimpse .editor-tools entry text {
+  caret-color: #ff294c;
+}
+.glimpse .editor-tools { padding: 4px 6px; }
+.glimpse .editor-tools button.editor-save:not(:hover):not(:active):not(:focus-visible) image { color: #ff5268; }
+.glimpse .editor-tools button.editor-save.modified > .lg-surface {
+  background: radial-gradient(circle at 78% 22%, #ff5268 2px, transparent 3px);
+}
+.glimpse .editor-tools button.editor-open label { color: #ff8296; font-weight: 700; }
+.glimpse .editor-tools entry {
+  border-radius: 18px;
+  background: #131214;
+  color: #fff3ec;
+  padding: 0 12px;
+}
+.glimpse .editor-tools entry:focus-within { outline-color: #ff294c; }
+.glimpse textview text selection { background: #ae112b; color: white; }
+.glimpse scrollbar { background: transparent; }
+.glimpse scrollbar slider { background: #706764; border: none; }
+
+/* The header theme normally adds a 6px vertical margin per button. The
+ * shared 44px lens already has 4px of padding around a 36px hit target. */
+.glimpse headerbar button { margin: 0; }
+.glimpse headerbar .glass-tools button { margin: 0; }
+.glimpse .file-pill { min-height: 34px; }
+.glimpse button.open > .lg-surface, .glimpse button.primary > .lg-surface { min-height: 44px; }
+
+window.glimpse, .glimpse .viewport { border-radius: 16px; }
+window.glimpse.maximized, window.glimpse.fullscreen, window.glimpse.tiled,
+.glimpse.maximized .viewport, .glimpse.fullscreen .viewport, .glimpse.tiled .viewport {
+  border-radius: 0;
+}
+.glimpse button.info-trigger {
+  padding: 0; margin: 0; background: transparent; border: 0;
+  box-shadow: none; border-radius: 999px;
+}
+.glimpse button.info-trigger:focus-visible {
+  outline: 2px solid #ff5268;
+  outline-offset: -2px;
+}
+.glimpse button.info-trigger:hover .file-pill { background: rgba(255,255,255,.045); }
+.glimpse button.info-trigger:checked .file-pill {
+  box-shadow: inset 0 0 0 1px rgba(255,117,131,.58);
+  background: rgba(200,20,50,.12);
+}
+.glimpse .inspector {
+  background: linear-gradient(160deg,rgba(49,44,47,.97),rgba(22,20,23,.96));
+  border: 1px solid rgba(255,248,245,.17);
+  border-radius: 24px;
+  box-shadow: inset 0 1px rgba(255,248,245,.12),0 6px 20px rgba(0,0,0,.26);
+  padding: 14px 6px 12px 14px;
+}
+.glimpse .info-heading { font-size: 17px; font-weight: 700; }
+.glimpse .info-section { font-weight: 650; color: #ff8c99; margin: 10px 0 6px 4px; }
+.glimpse .info-card { border-radius: 16px; background: rgba(255,255,255,.062); padding: 3px 12px; }
+.glimpse .info-row { padding: 8px 0; font-size: 13px; }
+.glimpse .info-row + .info-row { border-top: 1px solid rgba(255,255,255,.075); }
+.glimpse .info-key { color: #cfC6c8; }
+.glimpse .info-value { color: #fffaf9; font-weight: 500; font-variant-numeric: tabular-nums; }
+
+/* Keep the elastic edge glow without the theme's dark separator. */
+.glimpse .inspector scrolledwindow undershoot,
+.glimpse .inspector scrolledwindow overshoot {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+.glimpse .inspector scrolledwindow overshoot.top {
+  background-image: radial-gradient(farthest-side at top, rgba(255,244,249,.07), transparent); background-position: top; background-size: 100% 50%; background-repeat:no-repeat;
+}
+.glimpse .inspector scrolledwindow overshoot.bottom {
+  background-image: radial-gradient(farthest-side at bottom, rgba(255,244,249,.07), transparent); background-position: bottom; background-size: 100% 50%; background-repeat:no-repeat;
+}
+
+.glimpse .lg-light .filename, .glimpse .lg-light .metadata {
+  color: #221e22;
+  text-shadow: 0 1px 2px rgba(255,255,255,.55);
+}
+.glimpse .lg-light .zoom separator { background: rgba(25,18,22,.24); }

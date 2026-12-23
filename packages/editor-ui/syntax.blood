@@ -1,0 +1,13 @@
+namespace glimpse.editorui
+
+/// Stable palette indexes used by the GTK adapter.
+pub fn token(bytes: [u8]) -> i32 {
+    match glimpse.editorcore.classify(std.text.from_utf8_lossy(bytes)) {
+        .Plain => 0
+        .Keyword => 1
+        .Type => 2
+        .Value => 3
+        .Comment => 4
+        .Literal => 5
+    }
+}

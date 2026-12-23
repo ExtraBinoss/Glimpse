@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+  <title>Glimpse</title>
+  <defs>
+    <radialGradient id="glass" cx=".35" cy=".24" r=".79">
+      <stop stop-color="#ff7980"/>
+      <stop offset=".36" stop-color="#ff4258"/>
+      <stop offset=".71" stop-color="#dc1f3a"/>
+      <stop offset=".93" stop-color="#a60726"/>
+      <stop offset="1" stop-color="#ff4258"/>
+    </radialGradient>
+    <linearGradient id="rim" x2=".28" y2="1">
+      <stop stop-color="#fff3ec"/>
+      <stop offset=".48" stop-color="#ff6374"/>
+      <stop offset=".8" stop-color="#85031f"/>
+      <stop offset="1" stop-color="#ff7980"/>
+    </linearGradient>
+  </defs>
+  <path d="M60 7Q64 3 68 7C84 23 112 49 112 75A48 48 0 0 1 16 75C16 49 44 23 60 7Z"
+        fill="url(#glass)" stroke="url(#rim)" stroke-width="2.5"/>
+  <path d="M29 56Q38 35 64 13Q46 42 29 56" fill="#fff3ec" opacity=".62"/>
+  <path d="M25 74Q64 26 103 74Q64 122 25 74Z" fill="#fff3ec"/>
+  <circle cx="64" cy="74" r="18" fill="#260610"/>
+  <circle cx="72" cy="66" r="6" fill="#fff3ec"/>
+  <path d="M42 111Q77 124 102 94Q80 130 42 111" fill="#fff3ec" opacity=".62"/>
+</svg>

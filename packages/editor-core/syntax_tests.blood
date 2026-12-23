@@ -1,0 +1,10 @@
+namespace glimpse.editorcore
+
+test "Blood keywords require whole lexemes" {
+    assert classify("fn") is .Keyword
+    assert classify("fnx") is .Plain
+    assert classify("str") is .Type
+    assert classify("// Été") is .Comment
+    assert classify("\"fn\"") is .Literal
+    assert classify("false") is .Value
+}

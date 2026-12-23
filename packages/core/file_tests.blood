@@ -1,0 +1,9 @@
+namespace glimpse.core
+
+test "virtual source can only request a bounded read" {
+    let f = File { uri: "memory://sample", name: "", mime: "", signature: "unknown", size: .Some(8) }
+    assert f.read(12).limit == 8
+    assert f.read(4).limit == 4
+    assert f.read(0).limit == 0
+    assert f.read(4).uri == "memory://sample"
+}

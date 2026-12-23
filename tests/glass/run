@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/../.."
+d=$(mktemp -d)
+trap 'sleep .6; rm -r --one-file-system "$d"' EXIT
+cc -std=c17 -Wall -Wextra -Werror tests/glass/components.c $(pkg-config --cflags --libs gtk4) -lm -o "$d/probe"
+export HOME=$d XDG_RUNTIME_DIR=$d XDG_CONFIG_HOME=$d/config XDG_CACHE_HOME=$d/cache XDG_DATA_HOME=$d/data
+export GDK_BACKEND=wayland GLIMPSE_MPV_SILENT=1 GSETTINGS_BACKEND=memory GLIMPSE_MONITOR=1280x720@100
+experiments/headless timeout 15 "$d/probe"

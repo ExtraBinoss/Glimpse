@@ -1,0 +1,27 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+project=$(cd ../.. && pwd)
+blood=${BLOOD:-"$project/scripts/blood"}
+upstream="$project/../blood"
+rev=$(cat "$project/blood.rev")
+export BLOOD_CC="$PWD/wgpu-cc" BLOOD_TOOLCHAIN=local BLOOD_TOOLCHAIN_AUTO=0
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+# Treat the pinned UI as a local workspace member, just like Blood's own examples.
+git -C "$upstream" archive "$rev" pkg std | tar -xf - -C "$tmp"
+mkdir "$tmp/probe"
+cp main.blood package.blood "$tmp/probe/"
+cd "$tmp"
+echo 'Workspace { members: ["std", "pkg/**", "probe"] }' > workspace.blood
+"$blood" test ui_probe
+"$blood" build --dev ui_probe.main -o "$tmp/window"
+"$project/experiments/headless" sh -ec '
+    result=0
+    WAYLAND_DEBUG=client timeout 12 ./window 2>wayland.log || result=$?
+    if [ "$result" != 0 ] || ! grep -q "wl_surface.*attach(wl_buffer" wayland.log; then
+        tail -40 wayland.log >&2
+        exit 1
+    fi
+    grep -E "set_title|wl_surface.*attach\(wl_buffer|wl_keyboard.*enter" wayland.log | head
+'

@@ -1,0 +1,10 @@
+namespace glimpse.image
+
+pub fn plugin() -> glimpse.sdk.Plugin {
+    glimpse.sdk.Plugin {
+        id: "image", surface: "image", signatures: ["png", "jpeg", "rendered"],
+        mimes: ["image/png", "image/jpeg"],
+        extensions: [".png", ".jpg", ".jpeg"],
+        max_bytes: 33554432, zoom: true,
+    }
+}

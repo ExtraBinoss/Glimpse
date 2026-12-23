@@ -1,0 +1,17 @@
+namespace glimpse.sdk
+
+test "a custom adapter can opt in to commands without its own window" {
+    let file = glimpse.core.File { uri: "memory://sample", name: "", mime: "", signature: "text" }
+    let adapter = Plugin {
+        id: "annotator", surface: "text", signatures: ["text"], mimes: [],
+        extensions: [], max_bytes: 4096, edit: true, exportable: true,
+    }
+    let s = open(file, .Some(adapter), 7)
+    assert !s.supports(.Edit)
+    assert s.event(7, .Decoded)
+    assert s.render() == "text"
+    assert s.supports(.Edit)
+    assert s.supports(.Export)
+    s.close()
+    assert !s.supports(.Export)
+}

@@ -1,0 +1,49 @@
+namespace glimpse.viewport
+
+/// Offsets are measured in logical pixels relative to the centre.
+@derive(Copy)
+pub struct Camera {
+    scale: f64 = 1.0,
+    x: f64 = 0.0,
+    y: f64 = 0.0,
+    auto_fit: bool = true,
+}
+
+priv fn bound(x: f64, extent: f64) -> f64 {
+    if extent <= 0.0 { return 0.0 }
+    if x < -extent { return -extent }
+    if x > extent { return extent }
+    x
+}
+
+pub fn Camera.layout(mut c: Camera, w: f64, h: f64, iw: f64, ih: f64) {
+    if iw <= 0.0 || ih <= 0.0 || w <= 0.0 || h <= 0.0 { return }
+    if c.auto_fit {
+        c.scale = 1.0
+        if w / iw < c.scale { c.scale = w / iw }
+        if h / ih < c.scale { c.scale = h / ih }
+    }
+    c.x = bound(c.x, (iw * c.scale - w) / 2.0)
+    c.y = bound(c.y, (ih * c.scale - h) / 2.0)
+}
+
+pub fn Camera.zoom(mut c: Camera, factor: f64) {
+    c.auto_fit = false
+    let before = c.scale
+    c.scale *= factor
+    if c.scale > 32.0 { c.scale = 32.0 }
+    if c.scale < 0.005 { c.scale = 0.005 }
+    c.x *= c.scale / before
+    c.y *= c.scale / before
+}
+
+test "fit preserves aspect ratio, pan stops at the image edge" {
+    let c = Camera {}
+    c.layout(800.0, 600.0, 1600.0, 900.0)
+    assert c.scale == 0.5
+    c.zoom(2.0)
+    c.x = -501.0
+    c.y = 999.0
+    c.layout(800.0, 600.0, 1600.0, 900.0)
+    assert c.x == -400.0 && c.y == 150.0
+}

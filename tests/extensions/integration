@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+"""Exercise extension changes within a single Glimpse window on the private bus."""
+import os
+from pathlib import Path
+import select
+import shutil
+import subprocess
+import tempfile
+import time
+
+from gi.repository import Gio, GLib
+
+assert os.environ["WAYLAND_DISPLAY"].startswith("glimpse-test-")
+binary = Path(os.environ.get("GLIMPSE_BIN", "build/glimpse")).resolve()
+service = "org.gnome.NautilusPreviewer"
+bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+source = Path("examples/extensions/bytes")
+
+
+def await_owner(app):
+    for _ in range(500):
+        assert app.poll() is None, app.stderr.read()
+        if bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus",
+                         "org.freedesktop.DBus", "NameHasOwner",
+                         GLib.Variant("(s)", (service,)), None, 0, 1000, None).unpack()[0]:
+            return
+        time.sleep(.01)
+    raise TimeoutError(service)
+
+
+def check_frame(app, path, number, page):
+    bus.call_sync(service, "/org/gnome/NautilusPreviewer", service+"2", "ShowFile",
+                  GLib.Variant("(ssbs)", (path.as_uri(), "", False, "")), None,
+                  Gio.DBusCallFlags.NO_AUTO_START, 3000, None)
+    deadline = time.monotonic() + 8
+    while select.select([app.stderr], [], [], max(0, deadline - time.monotonic()))[0]:
+        line = app.stderr.readline().decode().strip()
+        assert line and "CRITICAL" not in line, (app.poll(), line)
+        if line.startswith("frame "):
+            assert line.split()[:3] == ["frame", str(number), page], line
+            print(path.name, line, flush=True)
+            return
+    raise TimeoutError((number, page))
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    config = root / "config"
+    extension = config / "glimpse/extensions/local.bytes"
+    env = dict(os.environ, XDG_CONFIG_HOME=str(config), GLIMPSE_TRACE="1")
+    subprocess.run(["examples/extensions/build", root / "ok"], check=True,
+                   env=dict(env, GLIMPSE_EXTENSION_DB=str(root / "db"), HOME=str(root)))
+    subprocess.run(["clang", '-DSECRET_PATH="/secret"', "tests/extensions/probe.c",
+                    "-o", root / "bad"], check=True)
+    with subprocess.Popen([binary, "--nautilus"], env=env, stderr=subprocess.PIPE, bufsize=0) as app:
+        try:
+            await_owner(app)
+            for i, (step, page) in enumerate([
+                ("absent", "fallback"), ("install", "text"), ("crash", "fallback"),
+                ("restore", "text"), ("remove", "fallback"),
+            ], 1):
+                if step == "install":
+                    extension.mkdir(mode=0o700, parents=True)
+                    shutil.copy(source / "manifest.ini", extension)
+                if step in ("install", "restore", "crash"):
+                    shutil.copy(root / ("bad" if step == "crash" else "ok"), root / "next")
+                    (root / "next").replace(extension / "preview")
+                if step == "remove":
+                    extension.rename(root / "removed")
+                fixture = root / (step + ".bin")
+                # The probe traps on X after a valid GPX handshake.
+                fixture.write_bytes(b"X\x00\xfe\xff")
+                check_frame(app, fixture, i, page)
+                assert fixture.read_bytes() == b"X\x00\xfe\xff"
+            assert app.poll() is None
+        finally:
+            if app.poll() is None:
+                app.terminate()

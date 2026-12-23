@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/../../.."
+dir=$(mktemp -d)
+trap 'rm -rf "$dir"' EXIT
+clang -std=gnu23 -g -Wall bindings/editor/tests/editor.c bindings/editor/file.c \
+    $(pkg-config --cflags --libs gtk4) -lm -Wl,--wrap=write,--wrap=gtk_file_launcher_launch -o "$dir/test"
+experiments/headless env G_DEBUG=fatal-criticals GSK_RENDERER=cairo "$dir/test" "$dir/été.blood"

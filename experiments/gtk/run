@@ -1,0 +1,30 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+if [ -n "${MPV_PREFIX:-}" ]; then
+    export CPATH="$MPV_PREFIX/include"
+    export LIBRARY_PATH="$MPV_PREFIX/lib64"
+    export LD_LIBRARY_PATH="$MPV_PREFIX/lib64"
+fi
+cc -std=c17 -Wall -Wextra -Werror probe.c $(pkg-config --cflags --libs gtk4 epoxy egl) -lmpv -o "$tmp/probe"
+ffmpeg -v error -f lavfi -i testsrc2=size=480x270:rate=24 -f lavfi -i sine=frequency=440 \
+    -t 7 -c:v ffv1 -threads 2 -c:a pcm_s16le "$tmp/sample.mkv"
+GDK_BACKEND=wayland ../headless timeout 15 "$tmp/probe" "$tmp/sample.mkv"
+# Redirect the second run to a WAV file so signal checks never require audible output.
+GDK_BACKEND=wayland ../headless timeout 15 "$tmp/probe" "$tmp/sample.mkv" "$tmp/output.wav"
+ffmpeg -v error -i "$tmp/output.wav" -ac 1 -ar 44100 -f s16le "$tmp/mono.raw"
+python3 - "$tmp/mono.raw" <<'PY'
+from array import array
+from pathlib import Path
+import sys
+samples = array("h", Path(sys.argv[1]).read_bytes())
+if len(samples) < 44100:
+    raise SystemExit("Audio shorter than one second")
+crossings = sum(a <= 0 < b for a, b in zip(samples, samples[1:]))
+hz = crossings * 44100 / len(samples)
+print(f"PCM: {len(samples)} samples, {hz:.1f} Hz")
+if not 435 < hz < 445 or max(samples) < 1000:
+    raise SystemExit("Expected a 440 Hz tone")
+PY

@@ -1,0 +1,13 @@
+namespace glimpse.model3d
+
+pub fn plugin() -> glimpse.sdk.Plugin {
+    glimpse.sdk.Plugin {
+        id: "model3d", surface: "model3d", signatures: ["model3d"],
+        mimes: [
+            "model/gltf-binary", "model/gltf+json", "model/obj", "model/stl",
+            "application/sla", "application/x-stl",
+        ],
+        extensions: [".glb", ".gltf", ".obj", ".stl"],
+        max_bytes: 32 * 1024 * 1024, zoom: true,
+    }
+}

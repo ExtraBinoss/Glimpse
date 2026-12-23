@@ -1,0 +1,74 @@
+namespace glimpse.sdk
+
+/// The host implements these surfaces and commands. No window handle enters the SDK.
+pub struct Plugin {
+    pub id: str,
+    pub version: u64 = 1,
+    pub surface: str,
+    pub signatures: Vec<str>,
+    pub mimes: Vec<str>,
+    pub mime_prefixes: Vec<str> = [],
+    pub extensions: Vec<str>,
+    pub max_bytes: u64,
+    pub zoom: bool = false,
+    pub edit: bool = false,
+    pub exportable: bool = false,
+}
+
+@derive(Copy, Eq)
+pub enum State { Loading, Ready, Failed, Cancelled, Closed }
+
+@derive(Copy)
+pub enum Event { Decoded, DecodeFailed }
+
+@derive(Copy)
+pub enum Command { Zoom, Edit, Export }
+
+pub struct Session {
+    pub id: str,
+    pub request: u64,
+    pub state: State,
+    pub source: Option<glimpse.core.Read>,
+    pub plugin: Option<Plugin>,
+}
+
+pub fn open(file: glimpse.core.File, selected: Option<Plugin>, request: u64) -> Session {
+    if selected is .Some(p) {
+        return Session {
+            id: p.id.clone(), request, state: .Loading,
+            source: .Some(file.read(p.max_bytes)), plugin: selected.clone(),
+        }
+    }
+    Session { id: "", request, state: .Failed, source: .None, plugin: .None }
+}
+
+pub fn Session.event(mut s: Session, request: u64, event: Event) -> bool {
+    if s.request != request || s.state != .Loading { return false }
+    s.state = match event { .Decoded => .Ready, .DecodeFailed => .Failed }
+    s.source = .None
+    true
+}
+
+pub fn Session.render(s: Session) -> str {
+    if s.state == .Ready && s.plugin is .Some(p) { return p.surface.clone() }
+    ""
+}
+
+pub fn Session.supports(s: Session, command: Command) -> bool {
+    if s.state != .Ready { return false }
+    let .Some(p) = s.plugin else { return false }
+    match command { .Zoom => p.zoom, .Edit => p.edit, .Export => p.exportable }
+}
+
+pub fn Session.cancel(mut s: Session) {
+    if s.state == .Loading {
+        s.state = .Cancelled
+        s.source = .None
+    }
+}
+
+pub fn Session.close(mut s: Session) {
+    s.cancel()
+    s.plugin = .None
+    s.state = .Closed
+}

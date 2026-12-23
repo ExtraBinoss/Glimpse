@@ -1,0 +1,253 @@
+#!/usr/bin/env python3
+"""Measure first and repeated UHD ShowFile calls in one private preview service."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import queue
+import re
+from statistics import median
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+from gi.repository import Gio, GLib
+
+project = Path(__file__).resolve().parents[2]
+binary = Path(os.environ.get("GLIMPSE_BIN", project / "build/glimpse")).resolve()
+service = "org.gnome.NautilusPreviewer"
+dbus = "org.freedesktop.DBus"
+
+
+# The preview's arrows navigate files. Drive its actual Position scale instead.
+# Exclude the value set by the benchmark; wait for a later playback update.
+slider_helper = r"""
+#include <gtk/gtk.h>
+#include <glib-unix.h>
+#include <unistd.h>
+static double target = -1;
+static gboolean setting;
+static GtkWidget *position(GtkWidget *w) {
+    if (GTK_IS_RANGE(w) && gtk_widget_get_mapped(w) &&
+        !g_strcmp0(gtk_widget_get_tooltip_text(w), "Position")) return w;
+    for (GtkWidget *child = gtk_widget_get_first_child(w); child; child = gtk_widget_get_next_sibling(child)) {
+        GtkWidget *match = position(child);
+        if (match) return match;
+    }
+    return NULL;
+}
+static void changed(GtkRange *scale, gpointer data) {
+    double seconds = 8 * gtk_range_get_value(scale);
+    if (!setting && target > 0 && seconds > target && seconds < target + .8) {
+        target = -1;
+        g_printerr("progress %.4f %ld\n", seconds, g_get_monotonic_time());
+    }
+}
+static gboolean seek(int fd, GIOCondition condition, gpointer data) {
+    char input;
+    if (read(fd, &input, 1) != 1) return G_SOURCE_REMOVE;
+    g_autoptr(GList) wins = gtk_window_list_toplevels();
+    for (GList *it = wins; it; it = it->next) {
+        GtkWidget *scale = position(it->data);
+        if (!scale || !gtk_widget_is_sensitive(scale)) continue;
+        g_signal_handlers_disconnect_by_func(scale, changed, NULL);
+        g_signal_connect_after(scale, "value-changed", G_CALLBACK(changed), NULL);
+        target = input - '0';
+        setting = TRUE;
+        g_printerr("seek %ld\n", g_get_monotonic_time());
+        gtk_range_set_value(GTK_RANGE(scale), target / 8.);
+        setting = FALSE;
+        return G_SOURCE_CONTINUE;
+    }
+    g_printerr("missing slider\n");
+    return G_SOURCE_CONTINUE;
+}
+__attribute__((constructor)) static void install(void) {
+    const char *fd = g_getenv("GLIMPSE_SEEK_FD");
+    if (fd) g_unix_fd_add(atoi(fd), G_IO_IN, seek, NULL);
+}
+"""
+
+
+def seek_playing(events, fd):
+    rows = []
+    for seconds in (6, 1, 5, 2, 6):
+        os.write(fd, str(seconds).encode())
+        start = None
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline:
+            _, line = events.get(timeout=8)
+            if line.startswith("seek "):
+                start = int(line.split()[1])
+            elif line.startswith("progress ") and start:
+                _, reached, stamp = line.split()
+                rows.append((int(stamp)-start)/1e3)
+                print("seek_ms", seconds, reached, rows[-1], flush=True)
+                break
+            elif not line or "CRITICAL" in line or "mpv: error" in line or line == "missing slider":
+                raise RuntimeError(line)
+        else:
+            raise TimeoutError("No playback progress after seek")
+        time.sleep(.15)
+    print("seek_median_max_ms", median(rows), max(rows), flush=True)
+
+
+def memory(pid, label):
+    fields = Path(f"/proc/{pid}/status").read_text().splitlines()
+    print(label, *(x for x in fields if x.startswith(("VmRSS:", "RssAnon:"))), flush=True)
+
+
+def generate(clip):
+    subprocess.run(["nice", "-n", "15", "ffmpeg", "-nostdin", "-loglevel", "error",
+                    "-f", "lavfi", "-i", "testsrc2=size=3840x2160:rate=60", "-t", "8",
+                    "-an", "-c:v", "libx264", "-threads", "2", "-preset", "ultrafast",
+                    "-crf", "18", "-g", "120", "-pix_fmt", "yuv420p",
+                    "-movflags", "+faststart", clip], check=True)
+
+
+def inspect(clip):
+    info = json.loads(subprocess.check_output([
+        "ffprobe", "-v", "error", "-f", "mov", "-protocol_whitelist", "file",
+        "-show_entries", "stream=codec_name,profile,width,height,r_frame_rate,nb_frames,"
+        "duration,bit_rate,pix_fmt:format=size", "-of", "json", clip]))
+    print("fixture", json.dumps(info, ensure_ascii=False), flush=True)
+    stream, = info["streams"]
+    expected = dict(codec_name="h264", width=3840, height=2160, r_frame_rate="60/1",
+                    nb_frames="480", pix_fmt="yuv420p")
+    if any(stream.get(k) != v for k, v in expected.items()):
+        raise RuntimeError("Expected the generated H.264 UHD 60 fps fixture")
+
+
+def isolate(clip):
+    inspect(clip)
+    for path in (binary, binary.parent / "engines/player.so"):
+        print(path.name, hashlib.sha256(path.read_bytes()).hexdigest(), flush=True)
+    with tempfile.TemporaryDirectory(prefix="glimpse-uhd-", dir=Path.home()/".cache") as name:
+        env = dict(os.environ, HOME=name, TMPDIR=name, XDG_RUNTIME_DIR=name, XDG_CONFIG_HOME=name+"/config",
+                   XDG_CACHE_HOME=name+"/cache", XDG_DATA_HOME=name+"/data", XDG_STATE_HOME=name+"/state",
+                   GDK_BACKEND="wayland", GSETTINGS_BACKEND="memory", GLIMPSE_MONITOR="1280x720@100",
+                   GLIMPSE_TRACE="1", GLIMPSE_MPV_TRACE="1", GLIMPSE_MPV_SILENT="1")
+        for key in ("DISPLAY", "WAYLAND_DISPLAY", "WAYLAND_SOCKET", "DBUS_SESSION_BUS_ADDRESS",
+                    "GSK_RENDERER", "GLIMPSE_LAZY_MEDIA"):
+            env.pop(key, None)
+        flags = subprocess.check_output(["pkg-config", "--cflags", "--libs", "gtk4"], text=True).split()
+        subprocess.run(["cc", "-shared", "-fPIC", "-O2", "-x", "c", "-", *flags, "-o",
+                        name+"/slider.so"], input=slider_helper, text=True, env=dict(env,TMPDIR=name), check=True)
+        try:
+            subprocess.run([project/"experiments/headless", "timeout", "120", sys.executable,
+                            Path(__file__).resolve(), "--private", "--clip", clip], check=True, env=env)
+        finally:
+            time.sleep(.65)  # let the private document portal unmount
+
+
+def measure(clip):
+    if not os.environ.get("WAYLAND_DISPLAY", "").startswith("glimpse-test-") or \
+       os.environ.get("GLIMPSE_MPV_SILENT") != "1":
+        raise RuntimeError("Requires a private muted session")
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+
+    def bus_call(method, args):
+        return bus.call_sync(dbus, "/org/freedesktop/DBus", dbus, method, args,
+                             None, 0, 2000, None).unpack()[0]
+
+    pid = bus_call("GetConnectionUnixProcessID", GLib.Variant("(s)", ("org.gnome.Mutter.RemoteDesktop",)))
+    cmd = Path(f"/proc/{pid}/cmdline").read_bytes().split(b"\0")
+    if b"--headless" not in cmd or os.environ["WAYLAND_DISPLAY"].encode() not in cmd:
+        raise RuntimeError("Expected private Mutter")
+    if bus_call("RequestName", GLib.Variant("(su)", ("org.gnome.Nautilus", 4))) != 1:
+        raise RuntimeError("Private Nautilus name unavailable")
+
+    def send(method, arg=None):
+        bus.call_sync(service, "/org/gnome/NautilusPreviewer", service+"2", method, arg,
+                      None, Gio.DBusCallFlags.NO_AUTO_START, 5000, None)
+
+    events = queue.Queue()
+
+    def reader(pipe):
+        for line in pipe:
+            events.put((time.monotonic(), line.decode(errors="replace").strip()))
+        events.put((time.monotonic(), ""))
+
+    print("monitor 1280x720@100 loadavg", os.getloadavg(), flush=True)
+    read_fd, write_fd = os.pipe()
+    env = dict(os.environ, LD_PRELOAD=str(Path.home()/"slider.so"), GLIMPSE_SEEK_FD=str(read_fd),
+               LC_NUMERIC="C")
+    launched = time.monotonic()
+    with subprocess.Popen([binary, "--nautilus"], stderr=subprocess.PIPE, env=env, pass_fds=(read_fd,)) as app:
+        os.close(read_fd)
+        threading.Thread(target=reader, args=(app.stderr,), daemon=True).start()
+        try:
+            owner = GLib.Variant("(s)", (service,))
+            while not bus_call("NameHasOwner", owner):
+                if app.poll() is not None or time.monotonic()-launched > 15:
+                    raise RuntimeError("Service unavailable")
+                time.sleep(.005)
+            if bus_call("GetConnectionUnixProcessID", owner) != app.pid:
+                raise RuntimeError("Unexpected preview service")
+            print("service_ms", round(1000*(time.monotonic()-launched), 2), flush=True)
+            print("open page_ms loaded_ms mpv_frame_ms", flush=True)
+            rows = []
+            for index in range(6):
+                markers = {}
+                start = time.monotonic()
+                send("ShowFile", GLib.Variant("(ssbs)", (clip.as_uri(), "", False, "")))
+                while len(markers) < 3:
+                    now, line = events.get(timeout=max(.01, 12 - (time.monotonic()-start)))
+                    if not line or "CRITICAL" in line or "mpv: error" in line or now-start > 12:
+                        raise RuntimeError((index, line, markers))
+                    if line.startswith(("mpv: hwdec-current=", "mpv: reused renderer")):
+                        print(line, flush=True)
+                    if now < start:
+                        continue
+                    page = re.fullmatch(rf"frame {index+1} player (\d+)", line)
+                    if page:
+                        # GTK after-paint uses the same monotonic clock in microseconds.
+                        markers["page"] = int(page[1]) / 1e6
+                    elif line == "mpv: loaded":
+                        markers["loaded"] = now
+                    elif line.startswith("mpv: frame "):
+                        markers["frame"] = now
+                row = [1000*(markers[k]-start) for k in ("page", "loaded", "frame")]
+                print(index or "first", *(round(x, 2) for x in row), flush=True)
+                if index:
+                    rows.append(row)
+                time.sleep(.25)
+                if index == 5:
+                    seek_playing(events, write_fd)
+                send("Close")
+                time.sleep(.25)
+            for handle in Path(f"/proc/{app.pid}/fd").iterdir():
+                try:
+                    if handle.readlink() == clip:
+                        raise RuntimeError("The closed movie still has an open descriptor")
+                except FileNotFoundError:
+                    pass
+            memory(app.pid, "closed_250ms")
+            time.sleep(2.8)
+            memory(app.pid, "closed_3050ms")
+            for label, fn in (("reopen_median", median), ("reopen_max", max)):
+                print(label, *(round(fn(col), 2) for col in zip(*rows)), flush=True)
+        finally:
+            os.close(write_fd)
+            app.terminate()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--private", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--clip", type=Path, help="Reuse a previously generated fixture")
+    args = parser.parse_args()
+    if args.private:
+        measure(args.clip)
+    elif args.clip:
+        isolate(args.clip.resolve(strict=True))
+    else:
+        cache = Path.home()/".cache"
+        cache.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix="glimpse-video-", dir=cache) as work:
+            clip = Path(work)/"clip.mp4"
+            generate(clip)
+            isolate(clip)

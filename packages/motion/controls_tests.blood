@@ -1,0 +1,41 @@
+namespace glimpse.motion
+
+test "controls glide into place then leave without overshoot" {
+    let controls = hidden()
+    let start = sample(mut controls, true, 10, .Full)
+    assert start.opacity == 0.0 && start.offset_y == 6.0 && start.active
+    let mid = sample(mut controls, true, 100, .Full)
+    assert mid.opacity == 0.5 && mid.offset_y > 0.0 && mid.offset_y < 1.0
+    let end = sample(mut controls, true, 190, .Full)
+    assert end.opacity == 1.0 && end.offset_y == 0.0 && !end.active
+    let exit = sample(mut controls, false, 300, .Full)
+    assert exit.active && exit.opacity == 1.0
+    let leaving = sample(mut controls, false, 360, .Full)
+    assert leaving.opacity == 0.5 && leaving.offset_y > 0.0 && leaving.offset_y < 1.0
+    let gone = sample(mut controls, false, 420, .Full)
+    assert !gone.active && gone.opacity == 0.0 && gone.offset_y == 6.0
+}
+
+test "reversal preserves position and opacity even between frames" {
+    let controls = hidden()
+    let reference = hidden()
+    assert sample(mut controls, true, 0, .Full).active
+    assert sample(mut reference, true, 0, .Full).active
+    let before = sample(mut reference, true, 65, .Full)
+    let after = sample(mut controls, false, 65, .Full)
+    assert after.opacity == before.opacity && after.offset_y == before.offset_y
+    let returning = sample(mut controls, true, 125, .Full)
+    assert returning.opacity < after.opacity && returning.offset_y > after.offset_y
+    assert !sample(mut controls, true, 305, .Full).active
+}
+
+test "reduced motion stops an active transition immediately" {
+    let controls = hidden()
+    assert !sample(mut controls, false, 0, .Full).active
+    assert sample(mut controls, true, 100, .Full).active
+    let shown = sample(mut controls, true, 101, .Reduced)
+    assert !shown.active && shown.opacity == 1.0 && shown.offset_y == 0.0
+    assert !sample(mut controls, true, 102, .Full).active
+    let gone = sample(mut controls, false, 103, .Reduced)
+    assert !gone.active && gone.opacity == 0.0 && gone.offset_y == 6.0
+}
